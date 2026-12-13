@@ -108,11 +108,11 @@ function main(): void {
   );
   const robotSpecs = MODEL_DEFINITIONS.find((d) => d.id === 'robot')!.specs;
   const gripper = robotSpecs.find((s) => s.id === 'robot-gripper')!;
-  const wrist = robotSpecs.find((s) => s.id === 'robot-wrist')!;
-  const wrongTarget2 = evaluateSnap(gripper, wrist.position, gripper.rotation, robotSpecs, assembledAll(robotSpecs));
+  const forearm = robotSpecs.find((s) => s.id === 'robot-elbow')!;
+  const wrongTarget2 = evaluateSnap(gripper, forearm.position, gripper.rotation, robotSpecs, assembledAll(robotSpecs));
   check(
-    'wrong-target: tay gắp kéo tới đích cổ tay (đích cách 0,20 < 0,58)',
-    wrongTarget2.status === 'wrong-target' && wrongTarget2.wrongTargetId === 'robot-wrist',
+    'wrong-target: bàn tay kéo tới đích cẳng tay (đích cách 0,42 < 0,58)',
+    wrongTarget2.status === 'wrong-target' && wrongTarget2.wrongTargetId === 'robot-elbow',
     `nhận ${wrongTarget2.status}`,
   );
 

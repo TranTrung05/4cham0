@@ -74,12 +74,12 @@ export type DemoStatus = 'idle' | 'running' | 'paused' | 'finished' | 'stopped' 
 
 /**
  * Linh kiện đã lắp sẵn trong trạng thái demo (một vài đã lắp, một vài chưa).
- * Robot: đế + thân; PC: case + mainboard; tàu: ray + 6 bogie; cầu: trụ + mặt cầu 1.
+ * Robot: bệ + hai chân + khung chậu + thân; PC: case + mainboard; tàu: ray + 6 bogie; cầu: trụ + mặt cầu 1.
  */
 export function demoAssembledIds(modelId: ModelId): string[] {
   switch (modelId) {
     case 'robot':
-      return ['robot-base', 'robot-torso'];
+      return ['robot-base', 'robot-leg-right', 'robot-leg-left', 'robot-pelvis', 'robot-torso'];
     case 'pc':
       return ['pc-case', 'pc-mainboard'];
     case 'train':
@@ -111,7 +111,7 @@ export function buildRobotDemoScript(): DemoStep[] {
     {
       id: 'robot-2-select-robot',
       label: 'Chọn mô hình Robot',
-      note: 'Mở robot ở trạng thái demo: đế + thân đã lắp, cánh tay chưa lắp.',
+      note: 'Mở robot ở trạng thái demo: bệ, hai chân và thân đã lắp; đầu và hai tay chưa lắp.',
       actions: [{ kind: 'open-model', modelId: 'robot' }, { kind: 'apply-demo-state', modelId: 'robot' }],
     },
     {
@@ -132,7 +132,7 @@ export function buildRobotDemoScript(): DemoStep[] {
     {
       id: 'robot-5-voice-select-arm',
       label: 'Nói: “Chọn cánh tay robot”',
-      note: 'Chọn khớp vai — gốc của cánh tay robot.',
+      note: 'Chọn khớp vai & bắp tay phải — gốc của cánh tay robot.',
       actions: [{ kind: 'voice', text: 'Chọn cánh tay robot' }],
     },
     {
@@ -149,8 +149,8 @@ export function buildRobotDemoScript(): DemoStep[] {
     },
     {
       id: 'robot-8-misplace',
-      label: 'Vào Assembly Studio — lắp ráp rồi cố tình lắp sai bàn kẹp',
-      note: 'Lắp ráp toàn bộ, rồi đặt bàn kẹp sai vị trí để minh họa phát hiện lỗi.',
+      label: 'Vào Assembly Studio — lắp ráp rồi cố tình lắp sai bàn tay phải',
+      note: 'Lắp ráp toàn bộ, rồi đặt bàn tay phải sai vị trí để minh họa phát hiện lỗi.',
       actions: [
         { kind: 'open-assembly' },
         { kind: 'assemble-all' },
@@ -159,8 +159,8 @@ export function buildRobotDemoScript(): DemoStep[] {
     },
     {
       id: 'robot-9-fix',
-      label: 'Kiểm tra báo lỗi — sửa bàn kẹp vào đúng connector',
-      note: 'Validation Engine báo sai vị trí bàn kẹp, rồi lắp lại vào đúng connector.',
+      label: 'Kiểm tra báo lỗi — sửa bàn tay phải vào đúng connector',
+      note: 'Validation Engine báo sai vị trí bàn tay phải, rồi lắp lại vào đúng connector.',
       expectFailure: true,
       actions: [
         { kind: 'validate' },
@@ -170,7 +170,7 @@ export function buildRobotDemoScript(): DemoStep[] {
     {
       id: 'robot-10-complete',
       label: 'Nhấn Hoàn thiện mô hình → Trình chiếu',
-      note: 'Phát sáng xanh dương toàn mô hình + animation cánh tay + chuyển Presentation Mode tự chạy.',
+      note: 'Phát sáng xanh dương toàn mô hình + robot vẫy tay chào + chuyển Presentation Mode tự chạy.',
       actions: [
         { kind: 'complete' },
         { kind: 'enter-presentation' },
@@ -303,7 +303,7 @@ export function buildBridgeDemoScript(): DemoStep[] {
     {
       id: 'bridge-2-select-bridge',
       label: 'Chọn mô hình Cầu Rồng',
-      note: 'Mở cầu ở trạng thái demo: trụ + mặt cầu 1 đã lắp, thân/đầu/đuôi rồng chưa lắp.',
+      note: 'Mở cầu ở trạng thái demo: trụ + mặt cầu 1 đã lắp, mặt cầu 2, rồng và dây treo chưa lắp.',
       actions: [{ kind: 'open-model', modelId: 'bridge' }, { kind: 'apply-demo-state', modelId: 'bridge' }],
     },
     {

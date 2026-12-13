@@ -50,7 +50,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { applyHologramHighlight, applySnapHighlight, HOLO_CYAN } from '../core/hologram';
+import { applyHologramHighlight, applySnapHighlight, edgeOpacityScale, HOLO_CYAN } from '../core/hologram';
 import type { BuiltModel, ComponentTransform, ModelId, ToolMode, Vec3, ViewPreset } from '../core/types';
 import { clampToBounds, MODEL_MOVE_BOUNDS } from '../modules/modelMovement';
 import type { SnapEvaluation } from '../modules/smartSnap';
@@ -62,6 +62,8 @@ import {
   SNAP_PULSE_DURATION_MS,
   type MagneticDragEvaluation,
 } from '../modules/magneticSnap';
+import type { PartLook } from '../core/partBuilder';
+import { robotWavePose } from '../models/robot';
 import { LabEnvironment } from './LabEnvironment';
 
 export interface ViewerEvents {
@@ -100,6 +102,13 @@ const REAL_PALETTE = [
   0x38bdf8, 0xf59e0b, 0x34d399, 0xf472b6, 0xa78bfa, 0xfacc15,
   0x94a3b8, 0xfb7185, 0x22d3ee, 0x4ade80, 0xf97316, 0x60a5fa, 0xe879f9,
 ];
+
+/** Góc mở đầu riêng cho mô hình cần nhìn chếch mới rõ (tàu giữ góc chính diện cũ). */
+const MODEL_VIEWS: Partial<Record<ModelId, { direction: Vec3; fit: number }>> = {
+  bridge: { direction: [-0.42, 0.34, 1], fit: 1.1 },
+  robot: { direction: [0.32, 0.16, 1], fit: 1.62 },
+  pc: { direction: [0.62, 0.34, 1], fit: 1.95 },
+};
 
 const HOME_POSITION = new THREE.Vector3(0, 3.6, 6.2);
 const HOME_TARGET = new THREE.Vector3(0, 0.8, 0);
@@ -926,7 +935,14 @@ export class Viewer {
    */
   toggleRun(): boolean {
     this.running = !this.running;
-    if (!this.running) this.reportSpeed(true);
+    if (!this.running) {
+      // Dừng trình diễn phải về tư thế gốc, nếu không khớp dừng giữa chừng sẽ bị
+      // chấm là lắp sai vị trí.
+      this.restoreShowcasePose();
+      this.reportSpeed(true);
+    } else {
+      this.showcaseTime = 0;
+    }
     return this.running;
   }
 
@@ -960,13 +976,8 @@ export class Viewer {
     if (!this.currentModel || !this.completedGlow) return;
     this.showcaseIndex = -1;
     if (this.currentModel.id === 'robot') {
-      // Chỉ tay robot cử động trong trình diễn — về đúng góc đích của từng khớp.
-      for (const id of ['robot-shoulder', 'robot-elbow', 'robot-wrist']) {
-        const comp = this.currentModel.components.find((c) => c.spec.id === id);
-        if (comp) {
-          comp.group.rotation.set(comp.spec.rotation[0], comp.spec.rotation[1], comp.spec.rotation[2]);
-        }
-      }
+      // Trả các khớp đã cử động về đúng vị trí + góc đích (bỏ qua linh kiện đang tháo).
+      this.applyRobotPose(0);
     }
     if (this.currentModel.id === 'bridge') {
       for (const comp of this.currentModel.components) {
@@ -1666,7 +1677,7 @@ export class Viewer {
           line.userData.glowColor = lineMat.color.getHex();
         }
         lineMat.color.setHex(HOLO_CYAN);
-        lineMat.opacity = 1;
+        lineMat.opacity = edgeOpacityScale(lineMat);
       }
     });
   }
@@ -1708,6 +1719,17 @@ export class Viewer {
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z);
+    const view = MODEL_VIEWS[model.id];
+    if (view) {
+      this.controls.maxPolarAngle = Math.PI * 0.48;
+      const direction = new THREE.Vector3(...view.direction).normalize();
+      // Hạ điểm nhìn một chút để thanh công cụ dưới đáy không che chân mô hình.
+      center.y -= maxDim * 0.07;
+      this.camera.position.copy(center).addScaledVector(direction, Math.max(this.controls.minDistance, maxDim * view.fit));
+      this.controls.target.copy(center);
+      this.controls.update();
+      return;
+    }
     const distance = Math.max(6, maxDim * 1.6);
     this.controls.maxPolarAngle = Math.PI * 0.48;
     this.camera.position.set(center.x, center.y + distance * 0.45, center.z + distance);
@@ -1901,32 +1923,22 @@ export class Viewer {
 
   /**
    * Animation trình diễn sau hoàn thiện (Phase 3, master prompt §17):
-   * - robot: khớp vai / khuỷu / cổ tay cử động qua lại quanh góc đích.
-   * - pc: quạt case quay quanh trục của nó (rotateY cục bộ — không đổi hướng lắp).
+   * - robot: giơ tay phải vẫy chào, tay trái đung đưa, đầu quay nhẹ.
+   * - pc: cánh quạt quay quanh trục của nó (không đổi hướng lắp).
    * - cầu: trình tự cấu kiện sáng lần lượt theo assemblyOrder (1 s/cấu kiện).
    * - tàu: đã có tốc độ + vệt luồng khí ở nhánh trên (không vào đây).
    * Mô hình chưa hoàn thiện không có animation này (chỉ turntable).
    */
-  private updateShowcase(_dt: number): void {
+  private updateShowcase(dt: number): void {
     if (!this.currentModel) return;
     const t = this.showcaseTime;
     if (this.currentModel.id === 'robot') {
-      const poses: Array<{ id: string; axis: 'z' | 'y'; amp: number; phase: number }> = [
-        { id: 'robot-shoulder', axis: 'z', amp: 0.3, phase: 0 },
-        { id: 'robot-elbow', axis: 'z', amp: 0.25, phase: 0.8 },
-        { id: 'robot-wrist', axis: 'y', amp: 0.4, phase: 1.6 },
-      ];
-      for (const pose of poses) {
-        const comp = this.currentModel.components.find((c) => c.spec.id === pose.id);
-        if (!comp) continue;
-        const base = comp.spec.rotation;
-        const offset = pose.amp * Math.sin(t * 1.4 + pose.phase);
-        if (pose.axis === 'z') comp.group.rotation.set(base[0], base[1], base[2] + offset);
-        else comp.group.rotation.set(base[0], base[1] + offset, base[2]);
-      }
+      this.applyRobotPose(t);
     } else if (this.currentModel.id === 'pc') {
-      const fan = this.currentModel.components.find((c) => c.spec.id === 'pc-fan');
-      if (fan) fan.group.rotateY(_dt * 8);
+      // Chỉ cánh quạt quay (quạt case, tản nhiệt, GPU); khung quạt đứng yên.
+      this.currentModel.root.traverse((child) => {
+        if (child.userData.rotor) child.rotateZ(dt * 9);
+      });
     } else if (this.currentModel.id === 'bridge') {
       const ordered = [...this.currentModel.components].sort((a, b) => a.spec.assemblyOrder - b.spec.assemblyOrder);
       const index = Math.floor(t / 1.0) % ordered.length;
@@ -1937,6 +1949,17 @@ export class Viewer {
           else this.applyCompletedGlowToGroup(comp.group);
         });
       }
+    }
+  }
+
+  /** Đặt tư thế robot tại giây t của màn vẫy chào; t = 0 là tư thế đứng gốc. */
+  private applyRobotPose(t: number): void {
+    if (!this.currentModel) return;
+    for (const [id, pose] of robotWavePose(t)) {
+      const comp = this.currentModel.components.find((c) => c.spec.id === id);
+      if (!comp || !comp.assembled) continue;
+      comp.group.position.set(...pose.position);
+      comp.group.rotation.set(...pose.rotation);
     }
   }
 
@@ -1958,14 +1981,23 @@ export class Viewer {
           return;
         }
         const mesh = child as THREE.Mesh;
-        if (!mesh.isMesh) return;
+        if (!mesh.isMesh || mesh.userData.occluder) return;
         const mat = mesh.material as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
         if (!mesh.userData.realMaterial) {
-          mesh.userData.realMaterial = new THREE.MeshStandardMaterial({
-            color: REAL_PALETTE[index % REAL_PALETTE.length],
-            roughness: 0.5,
-            metalness: 0.3,
+          // Mô hình dựng bằng PartBuilder mang màu thật riêng cho từng nhóm chi tiết;
+          // mô hình còn lại (tàu) dùng bảng màu phân biệt theo linh kiện như cũ.
+          const look = mesh.userData.look as PartLook | undefined;
+          const real = new THREE.MeshStandardMaterial({
+            color: look?.color ?? REAL_PALETTE[index % REAL_PALETTE.length],
+            roughness: look?.roughness ?? 0.5,
+            metalness: look?.metalness ?? 0.3,
+            emissive: look?.emissive ?? 0x000000,
+            transparent: (look?.opacity ?? 1) < 1,
+            opacity: look?.opacity ?? 1,
+            depthWrite: (look?.opacity ?? 1) >= 1,
           });
+          real.userData.baseEmissive = look?.emissive ?? 0x000000;
+          mesh.userData.realMaterial = real;
         }
         mesh.userData.holoMaterial = mat;
         mesh.material = mesh.userData.realMaterial as THREE.MeshStandardMaterial;
@@ -1984,7 +2016,7 @@ export class Viewer {
           return;
         }
         const mesh = child as THREE.Mesh;
-        if (!mesh.isMesh) return;
+        if (!mesh.isMesh || mesh.userData.occluder) return;
         if (mesh.userData.holoMaterial) mesh.material = mesh.userData.holoMaterial as THREE.Material;
       });
       applyHologramHighlight(comp.group, comp.spec.id === this.selectedId ? 'selected' : 'default');
@@ -1998,8 +2030,10 @@ export class Viewer {
       if (!mesh.isMesh) return;
       const mat = mesh.material as THREE.MeshStandardMaterial;
       if (!mat.isMeshStandardMaterial) return;
-      mat.emissive.setHex(selected ? 0x2563eb : 0x000000);
-      mat.emissiveIntensity = selected ? 0.65 : 0;
+      // Bỏ chọn thì trả lại đèn LED gốc của chi tiết (nếu có), không tắt luôn.
+      const baseEmissive = (mat.userData.baseEmissive as number | undefined) ?? 0x000000;
+      mat.emissive.setHex(selected ? 0x2563eb : baseEmissive);
+      mat.emissiveIntensity = selected ? 0.65 : 1;
     });
   }
 

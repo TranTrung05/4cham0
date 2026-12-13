@@ -846,11 +846,17 @@ export class GestureRecognition {
   /**
    * Nạp lười model + WASM (chỉ chạy khi bật cử chỉ). Trả về {ok:false, reason}
    * rõ ràng khi thiếu file model / bundle lỗi — không throw ra ngoài.
+   * Các lời gọi đồng thời dùng chung một lượt nạp; nạp lỗi thì KHÔNG giữ kết quả
+   * lỗi, để lần bấm “Bật camera” sau được nạp lại mà không cần tải lại trang.
    */
   init(): Promise<GestureInitResult> {
     if (this.initPromise) return this.initPromise;
-    this.initPromise = this.initInner();
-    return this.initPromise;
+    const attempt = this.initInner().then((result) => {
+      if (!result.ok && this.initPromise === attempt) this.initPromise = null;
+      return result;
+    });
+    this.initPromise = attempt;
+    return attempt;
   }
 
   private async initInner(): Promise<GestureInitResult> {

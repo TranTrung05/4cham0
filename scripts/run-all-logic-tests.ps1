@@ -1,4 +1,4 @@
-# Runner gộp unit test logic Phase 3–15 — SpaceMotion Web Edition (Phase 15).
+﻿# Runner gộp unit test logic Phase 3–17 — SpaceMotion Web Edition (Phase 16 smoothness + 16b demo fixes + 17).
 #
 # Chạy toàn bộ test logic bằng MỘT lệnh (từ D:\NCKH4cham0):
 #   npm test
@@ -26,6 +26,8 @@ $phases = @(
   @{ n = '14'; file = 'phase14-logic-test.ts'; strict = $true }
   @{ n = '15'; file = 'phase15-logic-test.ts'; strict = $true }
   @{ n = '16'; file = 'phase16-logic-test.ts'; strict = $true }
+  @{ n = '16b'; file = 'phase16b-demo-fixes-logic-test.ts'; strict = $true },
+  @{ n = '17'; file = 'phase17-logic-test.ts'; strict = $true }
 )
 
 $total = 0

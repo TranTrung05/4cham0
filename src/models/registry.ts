@@ -26,7 +26,7 @@ export const MODEL_DEFINITIONS: ModelDefinition[] = [
     groupLabel: 'Cầu đường',
     difficulty: 'Trung bình',
     description:
-      'Cụm lắp ghép Cầu Rồng: trụ cầu, 2 mặt cầu, đầu/thân/đuôi rồng. Chuyển thể từ kineverse-ai/web/js/scene-dragon.js (giữ nguyên số liệu gốc).',
+      'Cầu Rồng Đà Nẵng cách điệu: trụ chữ V, 2 mặt cầu có làn xe, lan can và đèn đường, thân rồng phủ vảy uốn thành vòm, dây treo, đầu và đuôi rồng.',
     specs: BRIDGE_SPECS,
     build: buildBridge,
   },
@@ -36,7 +36,7 @@ export const MODEL_DEFINITIONS: ModelDefinition[] = [
     groupLabel: 'Robot',
     difficulty: 'Trung bình',
     description:
-      'Robot cánh tay: đế xoay, thân, khớp vai, khớp khuỷu, cổ tay, bàn kẹp 2 càng, động cơ. Dựng thủ tục mới.',
+      'Robot hình người: đầu, thân, khung chậu, hai tay với bàn tay năm ngón, hai chân và khối nguồn sau lưng, đứng trên bệ. Biết vẫy tay chào khi trình diễn.',
     specs: ROBOT_SPECS,
     build: buildRobot,
   },
@@ -46,7 +46,7 @@ export const MODEL_DEFINITIONS: ModelDefinition[] = [
     groupLabel: 'Máy tính',
     difficulty: 'Dễ',
     description:
-      'Máy tính để bàn (case tháp mở): mainboard, CPU, RAM, GPU, SSD, PSU, tản nhiệt, quạt case. Dựng thủ tục mới.',
+      'Máy tính để bàn bố cục ATX trong case hông kính: mainboard, CPU, RAM, card đồ họa 3 quạt, SSD M.2, nguồn kèm dây, tản nhiệt tháp và cụm 3 quạt trước.',
     specs: PC_SPECS,
     build: buildPc,
   },

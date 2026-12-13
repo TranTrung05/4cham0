@@ -39,7 +39,8 @@ export class LabEnvironment {
 
     // Trục tọa độ XYZ (X đỏ, Y xanh lá, Z xanh dương) — Phase 2: bật/tắt được từ UI.
     this.axes = new THREE.AxesHelper(3.2);
-    this.axes.position.y = -0.84;
+    // Đặt ở góc sau sàn, không phải gốc tọa độ, để trục Y không xuyên qua giữa mô hình.
+    this.axes.position.set(-5.5, -0.84, -5.5);
     this.group.add(this.axes);
 
     // Bàn thí nghiệm trung tâm (mặt bàn y = 0) — theo scene-dragon.js.
