@@ -1,0 +1,478 @@
+﻿<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SpaceMotion Web Edition — Bàn hologram 3D</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">SpaceMotion <span>Web Edition</span></div>
+        <div class="status-group">
+          <span id="mode-pill" class="pill mode-pill" data-mode="view">Xem mô hình</span>
+          <!-- Phase 13 — Nút mic luôn mở: nhìn vào là thấy ngay, không nằm trong menu/panel/Cài đặt.
+               Gồm biểu tượng mic + chấm đỏ (nhấp nháy khi đang nghe) + chữ trạng thái đọc được trực tiếp.
+               Bấm một lần để bật (lần đầu trình duyệt hỏi quyền micro trong chính lần bấm này),
+               mic nghe liên tục cho tới khi bấm lại để tắt. -->
+          <button type="button" id="btn-mic-always" class="btn btn-mic-always" aria-pressed="false" title="Mic luôn mở: bấm một lần để bật, mic nghe liên tục cho tới khi bấm lại để tắt. Lần bật đầu trình duyệt sẽ hỏi quyền micro.">
+            <svg class="mic-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1.01 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.08-.6-.4-1.14-1.01-1.14z"/></svg>
+            <span class="mic-dot" id="mic-dot-top" aria-hidden="true"></span>
+            <span id="mic-label-top">Mic tắt</span>
+          </button>
+          <span id="mode-progress" class="pill">Đã lắp —/—</span>
+          <span id="status-model" class="pill">Mô hình: —</span>
+          <span id="viewer-selected-name" class="pill selected-pill" hidden>—</span>
+          <button type="button" id="btn-details" class="btn btn-small" disabled title="Mở bảng thuộc tính của linh kiện đang chọn">Chi tiết</button>
+        </div>
+        <button type="button" id="btn-menu" class="btn btn-small" aria-expanded="false" aria-controls="menu-overlay">☰ Menu</button>
+      </header>
+      <div class="shell">
+        <div id="menu-overlay" class="modal-overlay modal-overlay-drawer-left" hidden>
+          <nav class="leftnav" aria-label="Điều hướng chính">
+            <div class="drawer-head">
+              <strong>Menu</strong>
+              <button type="button" id="btn-menu-close" class="btn btn-small">Đóng ✕</button>
+            </div>
+            <button type="button" class="nav-item" data-view="dashboard" aria-current="true">Dashboard</button>
+            <button type="button" class="nav-item" data-view="library">Thư viện mô hình</button>
+            <button type="button" class="nav-item" data-view="viewer">Không gian 3D</button>
+            <button type="button" class="nav-item" data-view="assembly">Lắp ráp <span class="nav-phase">Phase 3</span></button>
+            <button type="button" class="nav-item" data-view="inspection">Kiểm tra kỹ thuật</button>
+            <button type="button" class="nav-item" data-view="presentation">Trình chiếu <span class="nav-phase">Phase 6</span></button>
+            <button type="button" class="nav-item" data-view="reports">Báo cáo</button>
+            <button type="button" class="nav-item" data-view="settings">Cài đặt</button>
+            <button type="button" class="nav-item" id="nav-open-drawer">Chi tiết linh kiện</button>
+            <div class="menu-status">
+              <span id="status-progress" class="pill">Lắp ráp: —</span>
+              <span id="status-backend" class="pill">Demo local</span>
+              <span id="status-engine" class="pill">Three.js · Vite · v1.5.1</span>
+            </div>
+            <p class="nav-foot">4 mô hình · 35 linh kiện · giọng nói · cử chỉ · trình chiếu.</p>
+          </nav>
+        </div>
+        <main class="content">
+          <div class="view-head"><h1 id="view-title">Dashboard</h1></div>
+
+          <section class="view" id="view-dashboard" aria-label="Dashboard">
+            <div class="hero" hidden>
+              <div class="hero-text">
+                <p class="hero-kicker">BÀN HOLOGRAM 3D · TRÌNH CHIẾU TƯƠNG TÁC</p>
+                <h2 class="hero-title">SpaceMotion — 4 mô hình, 35 linh kiện thật</h2>
+                <p class="hero-sub">Xoay · Tách lớp · Lắp ráp · Giọng nói tiếng Việt · Cử chỉ tay — tất cả chạy ngay trên trình duyệt, không cần cài đặt.</p>
+                <div class="btn-row hero-actions">
+                  <button type="button" id="btn-hero-presentation" class="btn btn-primary">Bắt đầu trình chiếu</button>
+                  <button type="button" id="btn-hero-demo" class="btn">Chạy demo Robot</button>
+                  <button type="button" id="btn-hero-gesture-guide" class="btn">Hướng dẫn cử chỉ</button>
+                </div>
+              </div>
+            </div>
+            <div class="stat-grid" hidden>
+              <article class="stat-card"><span class="stat-num" id="stat-models">—</span><span class="stat-label">Mô hình</span></article>
+              <article class="stat-card"><span class="stat-num" id="stat-components">—</span><span class="stat-label">Tổng linh kiện</span></article>
+              <article class="stat-card"><span class="stat-num" id="stat-completed">—</span><span class="stat-label">Mô hình đã hoàn thiện</span></article>
+              <article class="stat-card"><span class="stat-num" id="stat-assembled">—</span><span class="stat-label">Linh kiện đã lắp (đã lưu)</span></article>
+            </div>
+            <p id="stat-current" class="muted" hidden>Chưa mở mô hình nào.</p>
+            <h2 id="recent-heading" hidden>Mô hình gần đây</h2>
+            <div id="recent-list" class="recent-list" hidden></div>
+            <h2>Mở nhanh mô hình</h2>
+            <div id="dashboard-models" class="model-grid"></div>
+          </section>
+
+          <section class="view" id="view-library" aria-label="Thư viện mô hình" hidden>
+            <h2>Thư viện mô hình — 4 nhóm</h2>
+            <p class="muted">Mỗi mô hình đều dựng bằng hình học thủ tục Three.js, linh kiện chọn được bằng raycast. “Xem trước” mở mô hình đã lắp xong; “Bắt đầu lắp ráp” mở ở trạng thái tách lớp.</p>
+            <div id="library-filters" class="chip-row" role="group" aria-label="Lọc theo nhóm"></div>
+            <div id="library-grid" class="model-grid"></div>
+          </section>
+
+          <section class="view view-viewer" id="view-viewer" aria-label="Không gian 3D" hidden>
+            <div class="viewer-layout">
+              <div class="viewport-wrap">
+                <div id="viewport" class="viewport" aria-label="Khung nhìn 3D"></div>
+                <div id="gesture-pointer" class="gesture-pointer" hidden aria-hidden="true"></div>
+                <!-- Phase 14 — khung vùng giữ-tay-2-giây phản chiếu trong khung 3D (chỉ hiện khi camera/demo đang chạy). -->
+                <div id="gesture-dwell-overlay" class="gesture-dwell-overlay" data-dwell-state="locked" hidden aria-hidden="true">
+                  <span id="gesture-dwell-label" class="gesture-dwell-label">Đặt tay vào khung 2 giây để kích hoạt</span>
+                  <div class="gesture-dwell-progress-track"><div id="gesture-dwell-progress" class="gesture-dwell-progress"></div></div>
+                </div>
+                <div class="viewport-overlay">
+                  <span id="speed-pill" class="pill speed-pill" hidden>Tốc độ: <strong id="speed-readout">—</strong></span>
+                  <span id="gesture-signal-corner" class="pill gesture-signal-corner" data-signal="none" hidden><span class="gesture-signal-bars" id="gesture-signal-corner-bars" aria-hidden="true"><i></i><i></i><i></i></span><span id="gesture-signal-corner-label">Không thấy tay</span> <strong id="gesture-signal-corner-pct">—</strong></span>
+                  <button type="button" id="btn-gesture-help" class="btn btn-small gesture-help-btn" title="Hướng dẫn điều khiển bằng cử chỉ tay">? Cử chỉ tay</button>
+                </div>
+                <div class="viewport-hint" id="viewport-hint">Kéo để xoay 360° · Cuộn để zoom · Chuột phải để pan · Nhấn vào linh kiện để chọn</div>
+                <div class="core-toolbar" id="core-toolbar" role="toolbar" aria-label="Thao tác chính">
+                  <button type="button" id="core-explode" class="btn core-btn">Tách lớp</button>
+                  <button type="button" id="core-run" class="btn core-btn">Chạy tàu</button>
+                  <button type="button" id="core-presentation" class="btn core-btn btn-primary">Trình chiếu</button>
+                  <button type="button" id="core-ai" class="btn core-btn">AI</button>
+                  <button type="button" id="core-gesture" class="btn core-btn">Cử chỉ</button>
+                </div>
+                <p id="tool-status" class="tool-status">Chế độ Chọn: nhấn vào linh kiện trong khung 3D hoặc danh sách để chọn.</p>
+                <div id="completion-banner" class="completion-banner" hidden>
+                  <span id="completion-text"></span>
+                  <span class="btn-row">
+                    <button type="button" id="btn-completion-presentation" class="btn btn-small btn-primary">Mở Trình chiếu</button>
+                    <button type="button" id="btn-completion-close" class="btn btn-small">Đóng</button>
+                  </span>
+                </div>
+                <div id="presentation-bar" class="presentation-bar" hidden>
+                  <span id="presbar-step" class="pill">Chưa bắt đầu trình chiếu</span>
+                  <span id="presbar-dots" class="pres-dots" aria-label="Tiến độ 8 bước trình chiếu"></span>
+                  <span id="presbar-caption" class="presbar-caption">—</span>
+                  <span class="btn-row presbar-actions">
+                    <button type="button" id="presbar-prev" class="btn btn-small">← Trước</button>
+                    <button type="button" id="presbar-next" class="btn btn-small">Tiếp theo →</button>
+                    <button type="button" id="presbar-auto" class="btn btn-small btn-primary">Tự động trình diễn</button>
+                    <button type="button" id="presbar-pause" class="btn btn-small" disabled>Tạm dừng</button>
+                    <button type="button" id="presbar-model-move" class="btn btn-small" aria-pressed="false">Kéo mô hình: Tắt</button>
+                    <button type="button" id="presbar-stop-move" class="btn btn-small">Dừng di chuyển</button>
+                    <button type="button" id="presbar-exit" class="btn btn-small">Thoát (Esc)</button>
+                  </span>
+                </div>
+                <button type="button" id="ai-toggle" class="btn ai-toggle" aria-expanded="false">AI Assistant</button>
+                <div id="ai-panel" class="ai-panel" aria-label="Trợ lý AI" hidden>
+                  <div class="ai-head">
+                    <div class="ai-head-row">
+                      <strong>AI Assistant</strong>
+                      <span class="mic-indicator"><span class="mic-dot" id="mic-dot-panel" aria-hidden="true"></span><span id="mic-label-panel">Mic tắt</span></span>
+                    </div>
+                    <span id="ai-status" class="muted">Chế độ lệnh local — AI API chưa cấu hình.</span>
+                  </div>
+                  <p id="ai-hearing" class="ai-hearing" hidden></p>
+                  <!-- Phase 14 — gợi ý một chạm khi nghe không chắc + nhật ký "đã nghe" (5 câu gần nhất). -->
+                  <div id="ai-suggestion" class="ai-suggestion" hidden>
+                    <span id="ai-suggestion-text"></span>
+                    <button type="button" id="ai-suggestion-btn" class="btn btn-small btn-primary">Đúng, làm theo gợi ý</button>
+                  </div>
+                  <div id="ai-heard-log" class="ai-heard-log" aria-label="Đã nghe gần đây" hidden></div>
+                  <div id="ai-log" class="ai-log"></div>
+                  <div id="ai-commands" class="ai-commands" aria-label="Lịch sử lệnh"></div>
+                  <p class="hint ai-hints">Thử nói/gõ: “Phóng to CPU” · “Chọn mũi tàu” · “Có những linh kiện nào trong này?” · “Xoay 360 chậm” · “Còn thiếu linh kiện nào?” · “Hoàn thiện mô hình” · “Dừng lại”.</p>
+                  <div class="ai-input-row">
+                    <input id="ai-input" type="text" placeholder="Hỏi về mô hình… hoặc ra lệnh, vd: Phóng to CPU" aria-label="Nhập câu hỏi hoặc lệnh cho AI" />
+                    <button type="button" id="ai-mic" class="btn btn-small" title="Micro luôn mở — bấm để bật/tắt, mic nghe liên tục cho tới khi bấm lại để tắt (Web Speech API, vi-VN)">Micro</button>
+                    <button type="button" id="ai-send" class="btn btn-small btn-primary">Gửi</button>
+                  </div>
+                </div>
+              </div>
+              <div id="drawer-overlay" class="modal-overlay modal-overlay-drawer-right" hidden>
+              <aside class="rightbar">
+                <div class="drawer-head">
+                  <strong>Bảng điều khiển</strong>
+                  <button type="button" id="btn-drawer-close" class="btn btn-small">Đóng ✕</button>
+                </div>
+                <div class="bottom-toolbar" id="bottom-toolbar" role="toolbar" aria-label="Thanh công cụ đầy đủ">
+                  <button type="button" id="tool-select" class="btn tool-btn" aria-pressed="true">Chọn</button>
+                  <button type="button" id="tool-move" class="btn tool-btn" aria-pressed="false">Di chuyển</button>
+                  <button type="button" id="tool-rotate" class="btn tool-btn" aria-pressed="false">Xoay</button>
+                  <button type="button" id="tool-scale" class="btn tool-btn" aria-pressed="false">Tỷ lệ</button>
+                  <button type="button" id="tool-zoom-in" class="btn tool-btn">Phóng to</button>
+                  <button type="button" id="tool-zoom-out" class="btn tool-btn">Thu nhỏ</button>
+                  <button type="button" id="tool-exploded" class="btn tool-btn" aria-pressed="false">Tách lớp</button>
+                  <button type="button" id="tool-connection" class="btn tool-btn" aria-pressed="false">Connection View</button>
+                  <button type="button" id="tool-reset" class="btn tool-btn">Reset</button>
+                  <button type="button" id="tool-complete" class="btn tool-btn btn-primary">Hoàn thiện mô hình</button>
+                </div>
+                <div class="panel">
+                  <h3>Mô hình</h3>
+                  <div id="model-tabs" class="model-tabs" role="tablist"></div>
+                </div>
+                <div class="panel">
+                  <h3>Chế độ xem</h3>
+                  <div class="btn-row preset-row" role="group" aria-label="Góc nhìn đặt sẵn">
+                    <button type="button" class="btn btn-small" data-preset="front">Trước</button>
+                    <button type="button" class="btn btn-small" data-preset="back">Sau</button>
+                    <button type="button" class="btn btn-small" data-preset="left">Trái</button>
+                    <button type="button" class="btn btn-small" data-preset="right">Phải</button>
+                    <button type="button" class="btn btn-small" data-preset="top">Trên</button>
+                    <button type="button" class="btn btn-small" data-preset="bottom">Dưới</button>
+                  </div>
+                  <div class="btn-row">
+                    <button type="button" id="btn-hologram" class="btn btn-small" aria-pressed="true">Hiệu ứng hologram (bloom): Bật</button>
+                    <button type="button" id="btn-real-material" class="btn btn-small" aria-pressed="false">Chế độ xem thực: Tắt</button>
+                  </div>
+                  <div class="btn-row">
+                    <button type="button" id="btn-scan" class="btn btn-small">Quét</button>
+                    <button type="button" id="btn-run" class="btn btn-small" aria-pressed="false">Chạy tàu</button>
+                  </div>
+                  <div class="btn-row">
+                    <button type="button" id="btn-autorotate" class="btn btn-small" aria-pressed="false">Tự xoay: Tắt</button>
+                    <button type="button" id="btn-grid" class="btn btn-small" aria-pressed="true">Lưới không gian: Bật</button>
+                    <button type="button" id="btn-axes" class="btn btn-small" aria-pressed="true">Trục tọa độ: Bật</button>
+                  </div>
+                  <p class="hint">“Chạy tàu” chỉ áp dụng cho mô hình tàu (0–350 km/h + vệt luồng khí); mô hình khác chạy trình diễn xoay 360°. “Quét” chạy một lượt mặt phẳng qua mô hình trong 2,2 s.</p>
+                </div>
+                <div class="panel">
+                  <h3>Linh kiện</h3>
+                  <div id="parts-list" class="parts-list"></div>
+                </div>
+                <div class="panel" id="info-panel">
+                  <p class="k" id="info-tag">Hướng dẫn</p>
+                  <h2 id="info-name">Chọn một linh kiện</h2>
+                  <p id="info-text">
+                    Nhấn vào một linh kiện trong khung 3D hoặc trong danh sách để xem mô tả.
+                    Bấm “Tách lớp” / “Lắp ráp” để xem bố cục lắp ghép.
+                  </p>
+                  <dl class="props">
+                    <div><dt>Vị trí (X/Y/Z)</dt><dd id="prop-pos">—</dd></div>
+                    <div><dt>Góc xoay (độ)</dt><dd id="prop-rot">—</dd></div>
+                    <div><dt>Tỷ lệ</dt><dd id="prop-scale">—</dd></div>
+                    <div><dt>Trạng thái kết nối</dt><dd id="prop-conn">—</dd></div>
+                    <div><dt>Trạng thái lắp ráp</dt><dd id="prop-asm">—</dd></div>
+                  </dl>
+                  <p class="hint">Nhập số để chỉnh vị trí / góc xoay (độ) / tỷ lệ — áp dụng ngay vào mesh. Nhập đúng vị trí đích thì linh kiện được tính là đã lắp.</p>
+                  <div class="btn-row">
+                    <button id="btn-detach-component" class="btn" type="button" disabled>Tháo ra</button>
+                    <button id="btn-attach-component" class="btn" type="button" disabled>Lắp vào vị trí</button>
+                  </div>
+                  <div class="btn-row">
+                    <button id="btn-focus-component" class="btn" type="button">Tập trung</button>
+                    <button id="btn-hide-component" class="btn" type="button">Ẩn linh kiện</button>
+                  </div>
+                  <div class="btn-row">
+                    <button id="btn-scatter" class="btn" type="button">Tách lớp</button>
+                    <button id="btn-assemble" class="btn" type="button">Lắp ráp</button>
+                    <button id="btn-reset-view" class="btn" type="button">Góc nhìn gốc</button>
+                  </div>
+                  <p class="hint" id="info-meta"></p>
+                </div>
+                <div class="panel">
+                  <h3>Trạng thái</h3>
+                  <p class="status-line" id="validation-status">Đang kiểm tra registry…</p>
+                  <p class="status-line muted">
+                    Phase 4: giọng nói tiếng Việt + lệnh local đã có (AI Assistant — bấm Micro để nói,
+                    hoặc gõ lệnh vào ô chat). Phase 5: điều khiển bằng cử chỉ tay đã có ở panel
+                    “Điều khiển bằng cử chỉ tay” bên dưới (cần bật trong Cài đặt rồi bấm Bật camera).
+                  </p>
+                </div>
+                <div class="panel" id="gesture-panel">
+                  <h3>Điều khiển bằng cử chỉ tay</h3>
+                  <div class="gesture-preview">
+                    <video id="gesture-video" class="gesture-video" autoplay muted playsinline></video>
+                    <canvas id="gesture-canvas" width="320" height="240"></canvas>
+                    <span class="gesture-preview-empty" id="gesture-preview-empty">Camera chưa bật</span>
+                  </div>
+                  <p class="status-line" id="gesture-status">Cử chỉ tay đang tắt — bật “Bật điều khiển bằng cử chỉ” trong Cài đặt rồi bấm “Bật camera”. Xử lý hoàn toàn trên máy, không ghi hình, không gửi video đi đâu.</p>
+                  <p class="gesture-dwell gesture-dwell-locked" id="gesture-dwell">Cử chỉ đang khóa — đặt tay vào khung 2 giây để kích hoạt.</p>
+                  <p class="gesture-current">Cử chỉ: <strong id="gesture-name">—</strong> · <span id="gesture-hands">0 tay</span></p>
+                  <div class="gesture-signal" id="gesture-signal" data-signal="none">
+                    <span class="gesture-signal-bars" id="gesture-signal-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span class="gesture-signal-label" id="gesture-signal-label">Không thấy tay</span>
+                    <span class="gesture-signal-pct" id="gesture-signal-pct">—</span>
+                  </div>
+                  <p class="hint gesture-signal-hint" id="gesture-signal-hint">Tay cách camera 30–60 cm, nền trơn, đủ sáng, giữ cả bàn tay trong khung hình.</p>
+                  <p class="gesture-action muted" id="gesture-action">—</p>
+                  <div class="btn-row">
+                    <button type="button" id="btn-gesture-toggle" class="btn btn-small btn-primary" aria-pressed="false">Bật camera</button>
+                    <button type="button" id="btn-gesture-demo" class="btn btn-small" aria-pressed="false">Tay giả lập (demo)</button>
+                    <button type="button" id="btn-gesture-guide-open" class="btn btn-small">Hướng dẫn cử chỉ</button>
+                  </div>
+                  <p class="hint" id="gesture-settings-note">Ngưỡng tin cậy: 0.60 · Làm mượt: 0.72 · Ổn định: 4 frame · Vùng hiệu chỉnh: 10% (chỉnh trong Cài đặt).</p>
+                  <ul class="gesture-guide">
+                    <li><strong>Bàn tay mở</strong> — bật chế độ điều khiển; di chuyển tay để xoay mô hình.</li>
+                    <li><strong>Vuốt ngang (bàn tay mở)</strong> — vuốt nhanh sang trái/phải để xoay mô hình theo tốc độ vuốt (có trớn).</li>
+                    <li><strong>Chụm ngón cái–trỏ</strong> — chọn linh kiện tại vị trí tay; giữ chụm để kéo.</li>
+                    <li><strong>Nắm tay</strong> — giữ/kéo linh kiện đang chọn.</li>
+                    <li><strong>Hai tay</strong> — mở rộng để phóng to, thu hẹp để thu nhỏ.</li>
+                    <li><strong>Xoay cổ tay</strong> (tay mở, giữ yên vị trí) — xoay mô hình.</li>
+                    <li><strong>Hai ngón tay</strong> — đổi chế độ công cụ (Chọn/Di chuyển/Xoay/Tỷ lệ).</li>
+                    <li><strong>Chỉ 1 ngón</strong> — chọn linh kiện tại đầu ngón trỏ.</li>
+                  </ul>
+                  <p class="hint">Tay chỉ có hiệu lực khi nằm trong khung nét đứt (vùng hiệu chỉnh) và đã giữ tay trong khung 2 giây liên tục để kích hoạt — tay rời vùng quá 1 giây thì khóa lại. Rời tay khỏi khung hình hoặc bấm “Tắt camera” để dừng ngay.</p>
+                </div>
+              </aside>
+              </div>
+            </div>
+          </section>
+
+          <section class="view" id="view-assembly" aria-label="Lắp ráp" hidden>
+            <h2>Lắp ráp — Assembly Engine (Phase 3)</h2>
+            <p>Kéo linh kiện trong Không gian 3D tới gần vị trí đích để Smart Snap hút vào (ngưỡng 0,58). Có thể chỉnh vị trí / góc xoay / tỷ lệ bằng số ở panel Thuộc tính, dùng gizmo Di chuyển / Xoay / Tỷ lệ, hoặc bấm Tháo ra / Lắp vào vị trí.</p>
+            <div class="btn-row">
+              <button type="button" id="btn-assembly-open" class="btn btn-primary">Mở Không gian 3D</button>
+              <button type="button" id="btn-assembly-scatter" class="btn">Tách lớp</button>
+              <button type="button" id="btn-assembly-assemble" class="btn">Lắp ráp</button>
+              <button type="button" id="btn-assembly-validate" class="btn">Chạy kiểm tra lắp ráp</button>
+              <button type="button" id="btn-assembly-complete" class="btn btn-primary">Hoàn thiện mô hình</button>
+            </div>
+            <div id="assembly-rules"></div>
+            <div id="assembly-validation"></div>
+          </section>
+
+          <section class="view" id="view-inspection" aria-label="Kiểm tra kỹ thuật" hidden>
+            <h2>Kiểm tra kỹ thuật</h2>
+            <div class="btn-row">
+              <button type="button" id="btn-run-validation" class="btn btn-primary">Chạy kiểm tra lắp ráp</button>
+            </div>
+            <div id="inspection-results"></div>
+          </section>
+
+          <section class="view" id="view-presentation" aria-label="Trình chiếu" hidden>
+            <h2>Trình chiếu — Movement &amp; Presentation (Phase 6)</h2>
+            <p class="muted">Mô hình đang trình chiếu: <strong id="pres-model-name">—</strong>. “Bắt đầu trình chiếu” chuyển sang Không gian 3D toàn màn hình (ẩn nav/panel, chỉ giữ thanh trình chiếu) và chạy kịch bản 8 bước: tổng thể → xoay → tách linh kiện → highlight từng bộ phận → kết nối → lắp ráp lại → hoàn thiện → chạy animation. Thoát trình chiếu (Esc hoặc nút Thoát) quay lại đúng trạng thái trước đó.</p>
+
+            <h3>Chọn mô hình trình chiếu</h3>
+            <div class="btn-row" role="group" aria-label="Chọn mô hình trình chiếu">
+              <button type="button" class="btn btn-small" data-pres-model="train">Tàu cao tốc</button>
+              <button type="button" class="btn btn-small" data-pres-model="bridge">Cầu Rồng</button>
+              <button type="button" class="btn btn-small" data-pres-model="robot">Robot</button>
+              <button type="button" class="btn btn-small" data-pres-model="pc">PC</button>
+            </div>
+
+            <h3>Điều khiển trình chiếu</h3>
+            <div class="btn-row">
+              <button type="button" id="pres-enter" class="btn btn-primary">Bắt đầu trình chiếu</button>
+              <button type="button" id="pres-prev" class="btn">← Trước</button>
+              <button type="button" id="pres-next" class="btn">Tiếp theo →</button>
+              <button type="button" id="pres-auto" class="btn btn-primary">Tự động trình diễn</button>
+              <button type="button" id="pres-pause" class="btn" disabled>Tạm dừng</button>
+              <button type="button" id="pres-stop" class="btn">Dừng trình chiếu</button>
+              <button type="button" id="pres-exit" class="btn">Thoát trình chiếu</button>
+            </div>
+            <div class="btn-row">
+              <button type="button" id="pres-autorotate" class="btn btn-small" aria-pressed="false">Tự xoay mô hình: Tắt</button>
+              <button type="button" id="pres-exploded" class="btn btn-small" aria-pressed="false">Exploded View: Tắt</button>
+              <button type="button" id="pres-connections" class="btn btn-small" aria-pressed="false">Connection View: Tắt</button>
+              <button type="button" id="pres-topview" class="btn btn-small">Góc nhìn từ trên (Top View)</button>
+            </div>
+            <p class="pres-caption" id="pres-caption">Chưa bắt đầu trình chiếu — bấm “Bắt đầu trình chiếu” để chạy kịch bản 8 bước cho mô hình đang mở.</p>
+            <p class="muted"><span id="pres-step">Chưa bắt đầu trình chiếu</span> · <span id="pres-component-info">Chưa chọn linh kiện nào.</span></p>
+            <p class="hint">Phím tắt khi đang trình chiếu: → / ← chuyển bước, Space tạm dừng/tiếp tục tự chạy, Esc thoát. Di chuyển mô hình bằng WASD khi bật chế độ “Kéo mô hình bằng chuột”.</p>
+
+            <h3>Di chuyển mô hình (thật — không phải di chuyển camera)</h3>
+            <p class="muted">Di chuyển TOÀN BỘ mô hình trong không gian (giữ nút để di chuyển liên tục, thả ra để dừng). Phân biệt rõ: camera di chuyển quanh mô hình (xoay/zoom/góc nhìn) thì mô hình đứng yên; ở đây mô hình thực sự dời vị trí, camera đứng yên. Giới hạn vị trí: X/Z ±4, Y −1..3 — chạm giới hạn thì dừng lại, không dời ra khỏi tầm nhìn.</p>
+            <div class="move-grid" role="group" aria-label="Di chuyển mô hình">
+              <span></span>
+              <button type="button" class="btn move-btn" data-move-dir="forward">▲ Tiến</button>
+              <span></span>
+              <button type="button" class="btn move-btn" data-move-dir="left">◀ Trái</button>
+              <button type="button" class="btn move-btn" data-move-dir="down">▼ Xuống</button>
+              <button type="button" class="btn move-btn" data-move-dir="right">Phải ▶</button>
+              <span></span>
+              <button type="button" class="btn move-btn" data-move-dir="back">Lùi ▼</button>
+              <span></span>
+              <span></span>
+              <button type="button" class="btn move-btn" data-move-dir="up">▲ Lên</button>
+              <span></span>
+            </div>
+            <div class="btn-row">
+              <button type="button" id="pres-stop-move" class="btn">Dừng di chuyển</button>
+              <button type="button" id="pres-reset-position" class="btn">Đặt lại vị trí</button>
+              <button type="button" id="pres-toggle-model-move" class="btn" aria-pressed="false">Kéo mô hình bằng chuột: Tắt</button>
+            </div>
+            <p class="status-line" id="pres-move-status">Chưa di chuyển gì — mô hình và camera đang đứng yên.</p>
+            <p class="hint">Di chuyển bằng giọng nói: “Di chuyển mô hình về phía trước / sang trái / lên trên…” (lệnh move_model, Phase 4 — nay đi qua Movement Controller, kẹp trong giới hạn). Di chuyển một linh kiện riêng: “Di chuyển CPU sang phải” (move_component). Dừng ngay bằng nút “Dừng di chuyển” hoặc nói “Dừng lại”.</p>
+
+            <h3>Demo Mode — kịch bản mẫu cho buổi thuyết trình</h3>
+            <p class="muted">Chọn kịch bản demo: tải nhanh mô hình, đặt trạng thái demo (một vài linh kiện đã lắp, một vài chưa), mở AI Assistant, thử bật micro (nếu được phép) + cử chỉ (nếu đã bật trong Cài đặt), rồi chạy các thao tác mẫu bằng đúng engine đã có (giọng nói / lắp ráp / validation / trình chiếu). Kịch bản robot đúng 10 bước theo master prompt §28; PC/tàu/cầu rút gọn 6 bước.</p>
+            <div class="btn-row" role="group" aria-label="Chọn kịch bản demo">
+              <button type="button" class="btn btn-small btn-primary" data-demo-model="robot">Demo Robot (10 bước)</button>
+              <button type="button" class="btn btn-small" data-demo-model="pc">Demo PC (6 bước)</button>
+              <button type="button" class="btn btn-small" data-demo-model="train">Demo Tàu (6 bước)</button>
+              <button type="button" class="btn btn-small" data-demo-model="bridge">Demo Cầu (6 bước)</button>
+              <button type="button" id="demo-stop" class="btn btn-small">Dừng demo</button>
+            </div>
+            <p class="status-line" id="demo-status">Chưa chạy demo nào.</p>
+            <ol id="demo-steps" class="demo-steps"></ol>
+          </section>
+
+          <section class="view" id="view-reports" aria-label="Báo cáo" hidden>
+            <h2>Báo cáo kết quả</h2>
+            <p id="reports-status" class="muted">Đang khởi tạo kho lưu trữ…</p>
+            <div id="reports-current"></div>
+            <div class="btn-row">
+              <button type="button" id="btn-report-export-json" class="btn">Tải JSON</button>
+              <button type="button" id="btn-report-export-md" class="btn">Tải Markdown</button>
+              <button type="button" id="btn-report-export-csv" class="btn">Tải CSV</button>
+              <button type="button" id="btn-report-save" class="btn btn-primary">Lưu báo cáo này</button>
+              <button type="button" id="btn-report-refresh" class="btn">Làm mới</button>
+            </div>
+            <h3>Báo cáo đã lưu</h3>
+            <div id="reports-saved"></div>
+            <h3>Lịch sử thao tác</h3>
+            <div id="reports-actions"></div>
+          </section>
+
+          <section class="view modal-overlay" id="view-settings" aria-label="Cài đặt" hidden>
+            <div class="modal-card">
+              <div class="modal-head">
+                <h2>Cài đặt</h2>
+                <button type="button" id="btn-settings-close" class="btn btn-small">Đóng ✕</button>
+              </div>
+            <form class="settings-form" onsubmit="return false;">
+              <label>Mô hình mặc định (áp dụng cho lần mở sau)
+                <select id="set-default-model">
+                  <option value="train">Tàu cao tốc</option>
+                  <option value="bridge">Cầu Rồng</option>
+                  <option value="robot">Robot</option>
+                  <option value="pc">PC</option>
+                </select>
+              </label>
+              <label class="check"><input type="checkbox" id="set-autorotate" /> Tự xoay camera</label>
+              <label>Tốc độ tự xoay: <span id="set-autorotate-speed-label">0.8</span>
+                <input type="range" id="set-autorotate-speed" min="0.2" max="2" step="0.1" value="0.8" />
+              </label>
+              <label class="check"><input type="checkbox" id="set-show-grid" checked /> Hiện lưới không gian</label>
+              <label class="check"><input type="checkbox" id="set-speak-responses" checked /> Đọc to câu trả lời của AI (giọng tiếng Việt, Text-to-Speech)</label>
+              <p id="settings-ai-status" class="muted">AI API chưa cấu hình — đang chạy chế độ lệnh local.</p>
+              <label class="check"><input type="checkbox" id="set-gesture-enabled" /> Bật điều khiển bằng cử chỉ tay (MediaPipe, xử lý trên máy — không ghi hình, không gửi video đi đâu)</label>
+              <label>Ngưỡng tin cậy cử chỉ: <span id="set-gesture-confidence-label">0.60</span>
+                <input type="range" id="set-gesture-confidence" min="0.5" max="0.9" step="0.05" value="0.60" />
+              </label>
+              <label>Làm mượt vị trí tay: <span id="set-gesture-smoothing-label">0.72</span>
+                <input type="range" id="set-gesture-smoothing" min="0" max="0.9" step="0.05" value="0.72" />
+              </label>
+              <label>Số frame ổn định để nhận cử chỉ: <span id="set-gesture-stable-frames-label">4</span>
+                <input type="range" id="set-gesture-stable-frames" min="2" max="10" step="1" value="4" />
+              </label>
+              <label>Vùng hiệu chỉnh (lề vùng tay có hiệu lực): <span id="set-gesture-calibration-label">10%</span>
+                <input type="range" id="set-gesture-calibration" min="0" max="0.3" step="0.05" value="0.1" />
+              </label>
+              <p class="muted">Cử chỉ chỉ có hiệu lực khi tay nằm trong khung nét đứt (vùng hiệu chỉnh) trên khung preview và đã giữ tay trong khung 2 giây liên tục để kích hoạt. Tắt camera bất cứ lúc nào bằng nút “Tắt camera” trong panel cử chỉ.</p>
+              <div class="btn-row">
+                <button type="button" id="btn-gesture-guide-settings" class="btn btn-small">Hướng dẫn cử chỉ tay</button>
+              </div>
+              <label>Màu nhấn giao diện
+                <select id="set-accent"></select>
+              </label>
+              <label>Backend HTTP (đồng bộ tiến độ / báo cáo)
+                <input type="url" id="set-backend-url" placeholder="Để trống = chế độ demo local (không gọi mạng)" />
+              </label>
+              <p id="settings-backend-status" class="muted">Chế độ demo local — không có backend, dữ liệu lưu trên trình duyệt.</p>
+              <div class="btn-row">
+                <button type="button" id="btn-backend-test" class="btn">Kiểm tra kết nối</button>
+              </div>
+              <p id="settings-storage-status" class="muted">Đang khởi tạo kho lưu trữ…</p>
+              <div class="btn-row">
+                <button type="button" id="btn-settings-reset" class="btn">Khôi phục mặc định</button>
+                <button type="button" id="btn-wipe-data" class="btn">Xóa toàn bộ dữ liệu local</button>
+              </div>
+              <p id="settings-status" class="muted">Cài đặt lưu trên trình duyệt này (localStorage) và áp dụng ngay.</p>
+            </form>
+            </div>
+          </section>
+        </main>
+      </div>
+      <div id="toast-root" aria-live="polite"></div>
+      <div id="gesture-guide-modal" class="modal-overlay" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="gesture-guide-title">
+          <div class="modal-head">
+            <h2 id="gesture-guide-title">Hướng dẫn cử chỉ tay</h2>
+            <button type="button" id="btn-guide-close" class="btn btn-small">Đóng ✕</button>
+          </div>
+          <p class="modal-live" id="gesture-guide-live">Camera chưa bật — bấm “Bật camera” để xem cử chỉ nhận được trực tiếp ở đây.</p>
+          <div id="gesture-guide-list" class="guide-list"></div>
+          <p class="hint">Tay chỉ có hiệu lực khi nằm trong khung nét đứt (vùng hiệu chỉnh) trên khung preview và đã giữ tay trong khung 2 giây liên tục để kích hoạt (tay rời vùng quá 1 giây thì khóa lại). Rời tay khỏi khung hình hoặc bấm “Tắt camera” để dừng ngay. Kịch bản demo chi tiết từng bước xem file docs/HUONG_DAN_DEMO_CU_CHI.md.</p>
+          <div class="btn-row">
+            <button type="button" id="btn-guide-camera" class="btn btn-small btn-primary">Bật camera</button>
+            <button type="button" id="btn-guide-enlarge" class="btn btn-small" aria-pressed="false">Phóng to preview</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
