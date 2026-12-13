@@ -50,6 +50,17 @@ function loadStore(): Partial<Record<ModelId, ModelProgressRecord>> {
   }
 }
 
+/**
+ * Tập linh kiện đã lắp cần khôi phục khi mở mô hình. Chưa có bản ghi (lần đầu mở)
+ * → undefined = mặc định lắp xong. Có bản ghi nhưng 0 linh kiện = người dùng đã
+ * tách hết → trả về tập RỖNG, không được coi như lần đầu mở.
+ */
+export function assembledIdsToRestore(
+  record: Pick<ModelProgressRecord, 'assembledIds'> | null,
+): Set<string> | undefined {
+  return record ? new Set(record.assembledIds) : undefined;
+}
+
 export class ProgressManager {
   private current: AssemblyProgress | null = null;
   private history: ProgressSnapshot[] = [];

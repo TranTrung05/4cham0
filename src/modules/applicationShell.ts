@@ -50,7 +50,7 @@ import { formatAssemblyProgress, getModeMeta, resolveAppMode, shouldShowSpeed } 
 import { isDetailsButtonEnabled, shouldOpenDrawerOn } from './drawerPolicy';
 import { PresentationMode } from './presentationMode';
 import { PresentationPanel } from './presentationPanel';
-import { ProgressManager } from './progressManager';
+import { ProgressManager, assembledIdsToRestore } from './progressManager';
 import { buildReport, type ReportRecord } from './reportBuilder';
 import { ReportPanel } from './reportPanel';
 import { rotationDurationMs } from './rotationTiming';
@@ -768,8 +768,7 @@ export class AppShell {
     }
     // Khôi phục trạng thái lắp đã lưu (nếu có); lần đầu mở thì mặc định lắp xong.
     const stored = this.progress.getRecord(modelId);
-    const assembledIds =
-      stored && stored.assembledIds.length > 0 ? new Set(stored.assembledIds) : undefined;
+    const assembledIds = assembledIdsToRestore(stored);
     try {
       this.viewer.loadModel(model);
     } catch (error) {

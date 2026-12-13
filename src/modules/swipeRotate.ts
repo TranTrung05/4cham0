@@ -45,13 +45,21 @@ export class SwipeRotateTracker {
   private samples: Array<{ x: number; y: number; t: number }> = [];
   private velocity = 0;
   private momentumVelocity = 0;
+  /** Mốc thời gian frame tay gần nhất (update). */
   private lastT: number | null = null;
+  /**
+   * Mốc thời gian trớn gần nhất. Tách riêng khỏi lastT: khi tay mở đứng yên,
+   * controller gọi update() rồi tick() trong CÙNG frame — dùng chung một mốc thì
+   * dt của tick() luôn bằng 0 và trớn bị kẹt.
+   */
+  private lastMomentumT: number | null = null;
 
   reset(): void {
     this.samples = [];
     this.velocity = 0;
     this.momentumVelocity = 0;
     this.lastT = null;
+    this.lastMomentumT = null;
   }
 
   getVelocity(): number {
@@ -100,6 +108,7 @@ export class SwipeRotateTracker {
       // Đang vuốt: xoay ngay theo vận tốc; trớn "nạp" bằng vận tốc hiện tại
       // để khi tay dừng, mô hình trớn tiếp đúng hướng/tốc độ đó.
       this.momentumVelocity = this.velocity;
+      this.lastMomentumT = tSec;
       return {
         swiping: true,
         direction: this.velocity > 0 ? 'right' : 'left',
@@ -127,11 +136,11 @@ export class SwipeRotateTracker {
   tick(tSec: number): { angleDelta: number; active: boolean } {
     if (!this.isMomentumActive()) {
       this.momentumVelocity = 0;
-      this.lastT = tSec;
+      this.lastMomentumT = tSec;
       return { angleDelta: 0, active: false };
     }
-    const dt = this.lastT === null ? 0 : Math.max(0, tSec - this.lastT);
-    this.lastT = tSec;
+    const dt = this.lastMomentumT === null ? 0 : Math.max(0, tSec - this.lastMomentumT);
+    this.lastMomentumT = tSec;
     this.momentumVelocity *= Math.exp(-dt / SWIPE_MOMENTUM_TAU_SEC);
     if (Math.abs(this.momentumVelocity) < SWIPE_MOMENTUM_STOP) {
       this.momentumVelocity = 0;
