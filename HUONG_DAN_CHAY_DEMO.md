@@ -105,8 +105,8 @@ npm run preview
 - Lọc theo nhóm bằng các chip phía trên lưới; mỗi mô hình có 2 nút:
   - **"Xem trước"** — mở mô hình đã lắp xong trong Không gian 3D.
   - **"Bắt đầu lắp ráp"** — mở ở trạng thái tách lớp để lắp từ đầu.
-- 4 nhóm: **Tàu cao tốc** (13 linh kiện), **Robot** (7), **Cầu Rồng** (6), **PC** (9)
-  — tổng 35 linh kiện.
+- 4 nhóm: **Tàu cao tốc** (13 linh kiện), **Robot** (13), **Cầu Rồng** (7), **PC** (9)
+  — tổng 42 linh kiện.
 
 ### 4.3 Không gian 3D (mục 3) — Viewer
 

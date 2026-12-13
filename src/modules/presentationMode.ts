@@ -100,9 +100,9 @@ export function describeRunAnimation(modelId: ModelId): string {
     case 'train':
       return 'Tàu chạy về phía trước, tăng tốc mô phỏng 0–350 km/h kèm vệt luồng khí.';
     case 'robot':
-      return 'Robot cử động cánh tay: khớp vai, khớp khuỷu và cổ tay chuyển động qua lại.';
+      return 'Robot giơ tay phải vẫy chào: khớp vai, khớp khuỷu và cổ tay phối hợp, tay trái đung đưa nhẹ.';
     case 'pc':
-      return 'Quạt case PC quay liên tục.';
+      return 'Quạt case, quạt tản nhiệt CPU và quạt card đồ họa quay liên tục.';
     case 'bridge':
       return 'Cầu hiển thị trình tự cấu kiện: từng linh kiện sáng lần lượt theo thứ tự lắp ráp.';
     default:

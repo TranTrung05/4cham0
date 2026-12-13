@@ -36,6 +36,52 @@ export function makeHologramMaterials(): HologramMaterials {
   return { fill, edge };
 }
 
+export interface SolidHologramMaterials extends HologramMaterials {
+  /** Viền mờ cho chi tiết phụ. */
+  edgeDim: THREE.LineBasicMaterial;
+  /** Chỉ ghi độ sâu: che nét phía sau, không tô màu. */
+  occluder: THREE.MeshBasicMaterial;
+}
+
+/**
+ * Vật liệu hologram "khối đặc" cho PartBuilder: fill sáng dần ở rìa khối (Fresnel, tính
+ * từ đạo hàm vị trí nên không cần đèn), cộng lớp che khuất để nét phía sau không lộ ra.
+ */
+export function makeSolidHologramMaterials(): SolidHologramMaterials {
+  const { fill, edge } = makeHologramMaterials();
+  fill.side = THREE.FrontSide;
+  fill.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHoloView;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvHoloView = -mvPosition.xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHoloView;')
+      .replace(
+        '#include <opaque_fragment>',
+        `vec3 holoN = normalize(cross(dFdx(vHoloView), dFdy(vHoloView)));
+        float holoRim = 1.0 - abs(dot(holoN, normalize(vHoloView)));
+        diffuseColor.a *= 0.7 + 2.2 * holoRim * holoRim;
+        #include <opaque_fragment>`,
+      );
+  };
+  fill.customProgramCacheKey = () => 'holo-solid';
+  const edgeDim = edge.clone();
+  edgeDim.userData.opacityScale = 0.32;
+  edgeDim.opacity = edge.opacity * 0.32;
+  const occluder = new THREE.MeshBasicMaterial({
+    colorWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 2,
+  });
+  return { fill, edge, edgeDim, occluder };
+}
+
+/** Hệ số mờ riêng của vật liệu viền phụ (1 với vật liệu thường). */
+export function edgeOpacityScale(material: THREE.Material): number {
+  return (material.userData.opacityScale as number | undefined) ?? 1;
+}
+
 /** Bọc một geometry thành mesh hologram (fill + viền EdgesGeometry). */
 export function holoMesh(
   geometry: THREE.BufferGeometry,
@@ -84,7 +130,7 @@ export function applyHologramHighlight(
     if (line.isLineSegments && line.material && (line.material as THREE.LineBasicMaterial).isLineBasicMaterial) {
       const mat = line.material as THREE.LineBasicMaterial;
       mat.color.setHex(state === 'default' ? HOLO_CYAN : HOLO_HOT);
-      mat.opacity = state === 'default' ? 0.85 : 1;
+      mat.opacity = (state === 'default' ? 0.85 : 1) * edgeOpacityScale(mat);
     }
   });
 }
@@ -111,7 +157,7 @@ export function applySnapHighlight(group: THREE.Group, state: 'ok' | 'warn' | 'b
     if (line.isLineSegments && line.material && (line.material as THREE.LineBasicMaterial).isLineBasicMaterial) {
       const mat = line.material as THREE.LineBasicMaterial;
       mat.color.setHex(edgeColor);
-      mat.opacity = 1;
+      mat.opacity = edgeOpacityScale(mat);
     }
   });
 }

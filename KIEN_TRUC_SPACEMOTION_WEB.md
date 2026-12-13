@@ -99,7 +99,7 @@ D:\NCKH4cham0\
 |---|---|---|---|
 | 1 | Application Shell | `modules/applicationShell.ts` | **Chạy thật** — nối 18 module + nav 8 mục, bottom toolbar, view controls, AI/Settings panel (Phase 2) |
 | 2 | Dashboard | `modules/dashboard.ts` | **Chạy thật** — thống kê thật + gần đây + mở nhanh, danh sách linh kiện, panel thông tin + thuộc tính, trang Kiểm tra/Báo cáo (Phase 2) |
-| 3 | Model Library | `models/registry.ts` + `modules/modelLibrary.ts` | **Chạy thật** — 4 nhóm, 35 linh kiện, độ khó, lọc nhóm, Xem trước / Bắt đầu lắp ráp mở đúng model (Phase 2) |
+| 3 | Model Library | `models/registry.ts` + `modules/modelLibrary.ts` | **Chạy thật** — 4 nhóm, 42 linh kiện, độ khó, lọc nhóm, Xem trước / Bắt đầu lắp ráp mở đúng model (Phase 2) |
 | 4 | 3D Viewer | `viewer/Viewer.ts` + `modules/viewer3d.ts` | **Chạy thật** — tàu mặc định, OrbitControls 360°, zoom, pan, raycast + highlight, đổi 4 mô hình, ẩn/hiện, preset views, focus, bloom/quét/chạy (Phase 2) |
 | 5 | Assembly Engine | `modules/assemblyEngine.ts` | **Chạy thật (Phase 3)** — animation tách/lắp xếp tầng theo `assemblyOrder` (0,7 s/linh kiện, trễ 70 ms, easeInOutCubic), animation hút vào đích 0,35 s (easeOutBack), `update(dt)` chạy qua tick của Viewer; `markDetached` đổi trạng thái khi bắt đầu kéo |
 | 6 | Component Registry | `modules/componentRegistry.ts` | **Chạy thật** — tra cứu theo id/tên, kiểm tra trùng id khi khởi tạo |
@@ -173,7 +173,7 @@ Phase 1 implement thật: `SELECT, CANCEL, RESET, SWITCH_MODE, MOVE_LEFT, MOVE_R
 
 ---
 
-## 6. Model Registry — dữ liệu thật (35 linh kiện)
+## 6. Model Registry — dữ liệu thật (42 linh kiện)
 
 Mỗi linh kiện có: `id, modelId, name, displayName, aliases (tiếng Việt), description,
 position, rotation, scale, scatteredPosition, scatteredRotationY, connectors[],
@@ -183,9 +183,9 @@ trong mô hình (0 = nền/khung lắp đầu tiên; xem §10). Builder dựng m
 | Nhóm | Linh kiện | Nguồn hình học |
 |---|---|---|
 | **Tàu cao tốc (13)** | Mũi tàu, mũi toa đuôi, toa đầu, toa giữa, toa đuôi, 6× giá chuyển hướng (bogie), cần lấy điện, đường ray | Port từ `docs/Hologram_tau_cao_toc.html`: thân extrude tiết diện bo tròn, mũi sphere scale, bogie khung + 4 bánh, pantograph zigzag, ray + tà vẹt (tà vẹt đổi từ line sang hộp mỏng để raycast được) |
-| **Cầu Rồng (6)** | Trụ cầu (4 trụ), mặt cầu 1, mặt cầu 2, thân rồng, đầu rồng, đuôi rồng | Chuyển thể `scene-dragon.js`: giữ NGUYÊN size/target/start/rotation, cấu trúc hình học từng mảnh (trụ 4 cột + dầm, mặt cầu + lan can, thân 5 đốt, đầu mõm + mào, đuôi nón) |
-| **Robot (7)** | Đế, thân, khớp vai, khớp khuỷu, cổ tay, bàn kẹp, động cơ | Dựng mới: cánh tay 1 chuỗi khớp nối đế → thân → vai → khuỷu → cổ tay → bàn kẹp |
-| **PC (9)** | Case tháp mở, mainboard, CPU, RAM (2 thanh), GPU, SSD, PSU, tản nhiệt, quạt case | Dựng mới: case mở hông +X, mainboard dựng dọc, linh kiện gắn trên mainboard |
+| **Cầu Rồng (7)** | Trụ cầu (4 trụ), mặt cầu 1, mặt cầu 2, thân rồng, dây treo, đầu rồng, đuôi rồng | Dựng mới bằng `core/partBuilder.ts` theo dáng cầu Rồng Đà Nẵng: thân rồng là ống phủ vảy chạy theo đường cong, chui dưới mặt cầu rồi lên thành vòm; dây treo tính từ chính đường cong đó |
+| **Robot (13)** | Bệ đứng, 2 chân, khung chậu, thân, đầu, khối nguồn & động cơ, 2 khớp vai & bắp tay, 2 khớp khuỷu & cẳng tay, 2 bàn tay | Dựng mới: robot hình người mặt hướng +Z, gốc mỗi chi đặt tại khớp; `robotWavePose(t)` tính động học thuận cho màn vẫy chào |
+| **PC (9)** | Case hông kính, mainboard, CPU, RAM (2 thanh), GPU, SSD, PSU, tản nhiệt, cụm 3 quạt trước | Dựng mới theo bố cục ATX: hông kính hướng +Z, I/O ở -X, quạt trước ở +X; cánh quạt là nhóm con `userData.rotor` quay riêng |
 
 **Connector / tương thích (ví dụ):** tàu `car-coupling` (mũi↔toa), `bogie-mount`, `roof-mount`
 (pantograph↔toa giữa), `rail-wheel` (bogie↔ray); cầu `deck-support`, `deck-joint`,
@@ -222,7 +222,7 @@ Nhận diện connector theo 5 tiêu chí: **Position** (khoảng cách tới đ
   góc xoay tổng thể đã kiểm tra ở trên. Không thêm trường `direction` riêng vào
   registry vì dữ liệu offset đã đủ.
 - **Đích gần nhất, không phải "gần đích của mình":** bố cục PC/robot rất dày
-  (CPU cách GPU 0,40; tay gắp cách cổ tay 0,20 — đều < 0,58) nên các vùng hút chồng
+  (CPU cách SSD 0,39; bàn tay cách cẳng tay 0,42 — đều < 0,58) nên các vùng hút chồng
   nhau. Snap chọn đích gần nhất trong tất cả linh kiện cùng mô hình; nếu đích gần
   nhất thuộc về linh kiện khác → `wrong-target` (cảnh báo đỏ, KHÔNG gắn sai).
   Linh kiện chỉ được tính là "đã lắp" khi snap đúng connector tương thích của chính nó.
@@ -236,8 +236,8 @@ Không hard-code theo tên trong UI; quy tắc suy ra từ dữ liệu:
 | Mô hình | Thứ tự (assemblyOrder) |
 |---|---|
 | Tàu | 0: đường ray · 1: 6 giá chuyển hướng · 2: toa đầu/giữa/đuôi · 3: mũi tàu, mũi toa đuôi, cần lấy điện |
-| Cầu Rồng | 0: trụ cầu · 1: mặt cầu 1, 2 · 2: thân rồng · 3: đầu rồng, đuôi rồng |
-| Robot | 0: đế · 1: thân · 2: động cơ, khớp vai · 3: khớp khuỷu · 4: cổ tay · 5: bàn kẹp |
+| Cầu Rồng | 0: trụ cầu · 1: mặt cầu 1, 2 · 2: thân rồng · 3: dây treo, đầu rồng, đuôi rồng |
+| Robot | 0: bệ đứng · 1: hai chân · 2: khung chậu · 3: thân · 4: đầu, khối nguồn, hai khớp vai · 5: hai cẳng tay · 6: hai bàn tay |
 | PC | 0: case · 1: mainboard, PSU, quạt case · 2: CPU, RAM, GPU, SSD · 3: tản nhiệt CPU |
 
 Quy tắc loại connector đã có từ Phase 1 (vd: CPU chỉ vào `socket`, RAM chỉ vào
@@ -572,7 +572,7 @@ dừng/tiếp tục, Esc thoát.
   chuột → nói "Xoay mô hình 360 độ" → nói "Chọn cánh tay robot" (alias `cánh tay` /
   `cánh tay robot` mới thêm cho khớp vai trong registry) → highlight xanh dương khớp
   vai (bước `verify-selected`) → nói "Phóng to bộ phận này" → vào Assembly Studio,
-  lắp ráp toàn bộ, cố tình lắp sai bàn kẹp → kiểm tra báo lỗi vị trí bàn kẹp, lắp lại
+  lắp ráp toàn bộ, cố tình lắp sai bàn tay phải → kiểm tra báo lỗi vị trí bàn tay phải, lắp lại
   vào đúng connector → Hoàn thiện mô hình → phát sáng xanh dương + animation +
   chuyển Presentation Mode tự chạy. PC/tàu/cầu 6 bước tương tự.
 - Chuẩn bị demo (`prepare`): mở panel AI, thử bật micro (không await —

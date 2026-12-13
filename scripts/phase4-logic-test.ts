@@ -56,7 +56,7 @@ function asUnknown(result: ParseResult): string {
 const ctxPc: ParserContext = { currentModelId: 'pc', selectedId: null };
 const ctxPcGpu: ParserContext = { currentModelId: 'pc', selectedId: 'pc-gpu' };
 const ctxTrain: ParserContext = { currentModelId: 'train', selectedId: null };
-const ctxRobotWrist: ParserContext = { currentModelId: 'robot', selectedId: 'robot-wrist' };
+const ctxRobotElbow: ParserContext = { currentModelId: 'robot', selectedId: 'robot-elbow' };
 const ctxBridge: ParserContext = { currentModelId: 'bridge', selectedId: null };
 
 function specsOf(modelId: ModelId): ComponentSpec[] {
@@ -121,11 +121,11 @@ function main(): void {
     'phóng to bộ phận này (đang chọn GPU)',
     asTool(zoomThis).tool === 'zoom_component' && asTool(zoomThis).componentId === 'pc-gpu',
   );
-  const rotComp = parseVoiceCommand('Xoay linh kiện sang phải', ctxRobotWrist);
+  const rotComp = parseVoiceCommand('Xoay linh kiện sang phải', ctxRobotElbow);
   check(
-    'xoay linh kiện sang phải (đang chọn cổ tay robot)',
+    'xoay linh kiện sang phải (đang chọn cẳng tay robot)',
     asTool(rotComp).tool === 'rotate_component' &&
-      asTool(rotComp).componentId === 'robot-wrist' &&
+      asTool(rotComp).componentId === 'robot-elbow' &&
       Math.abs((asTool(rotComp).angleRad ?? 0) - Math.PI / 4) < 1e-9,
   );
   check(

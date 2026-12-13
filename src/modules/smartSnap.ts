@@ -11,8 +11,8 @@
  * NGƯỠNG HÚT — kế thừa scene-dragon.js `_tryMagneticSnap`: `dist < 0.58` (đơn vị
  * tọa độ cục bộ của root model, cùng hệ với spec.position). Giữ nguyên 0,58.
  *
- * Vấn đề dữ liệu: bố cục PC/robot rất dày — CPU cách GPU 0,40, tay gắp cách cổ tay
- * 0,20 (đều < 0,58) — nên các "vùng hút" chồng nhau. Vì vậy snap KHÔNG chỉ kiểm tra
+ * Vấn đề dữ liệu: bố cục PC/robot rất dày — CPU cách SSD 0,39, bàn tay cách cẳng tay
+ * 0,42 (đều < 0,58) — nên các "vùng hút" chồng nhau. Vì vậy snap KHÔNG chỉ kiểm tra
  * "gần đích của mình", mà chọn ĐÍCH GẦN NHẤT trong tất cả linh kiện cùng mô hình:
  * nếu đích gần nhất là của linh kiện khác → trạng thái `wrong-target` (cảnh báo
  * sai loại/không tương thích, KHÔNG tự gắn). Linh kiện chỉ được tính là "đã lắp"

@@ -768,7 +768,7 @@ export class AppShell {
     }
     // Khôi phục trạng thái lắp đã lưu (nếu có); lần đầu mở thì mặc định lắp xong.
     const stored = this.progress.getRecord(modelId);
-    const assembledIds = assembledIdsToRestore(stored);
+    const assembledIds = assembledIdsToRestore(stored, definition.specs.map((spec) => spec.id));
     try {
       this.viewer.loadModel(model);
     } catch (error) {

@@ -39,7 +39,7 @@ function testRestoreAfterReload(): void {
     const assembly = new AssemblyEngine();
     const progress = new ProgressManager(assembly);
     const model = definition.build();
-    assembly.attach(model, assembledIdsToRestore(progress.getRecord(definition.id)));
+    assembly.attach(model, assembledIdsToRestore(progress.getRecord(definition.id), definition.specs.map((spec) => spec.id)));
     return { assembly, progress, model };
   };
 

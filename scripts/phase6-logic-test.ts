@@ -262,7 +262,7 @@ async function main(): Promise<void> {
   const robotScript = buildPresentationScript(defOf('robot'));
   const runner = new PresentationRunner(fakePresPort);
   runner.load(robotScript);
-  check('runner load: status idle, 14 bước (robot 7 linh kiện: 7 bước chung + 7 highlight)', runner.getStatus() === 'idle' && runner.getTotalSteps() === 14);
+  check('runner load: status idle, 20 bước (robot 13 linh kiện: 7 bước chung + 13 highlight)', runner.getStatus() === 'idle' && runner.getTotalSteps() === 20);
   await runner.start();
   check('runner start: bước 1 overview, đã gọi showOverview', runner.getCurrentIndex() === 0 && calls.includes('overview'));
   await runner.next();
@@ -277,9 +277,9 @@ async function main(): Promise<void> {
       calls.includes('highlight:robot-base'),
     runner.getCurrentStep()?.componentId ?? 'null',
   );
-  // Chạy hết 6 highlight còn lại + sang connections (7 lần next từ highlight đầu).
-  for (let i = 0; i < 7; i++) await runner.next();
-  check('sau 7 highlight: tới bước connections, đã hiện connection markers', runner.getCurrentStep()?.phase === 'connections' && calls.includes('connections-on'));
+  // Chạy hết 12 highlight còn lại + sang connections (13 lần next từ highlight đầu).
+  for (let i = 0; i < 13; i++) await runner.next();
+  check('sau 13 highlight: tới bước connections, đã hiện connection markers', runner.getCurrentStep()?.phase === 'connections' && calls.includes('connections-on'));
   await runner.next();
   check('bước assemble: đã gọi assemble + ẩn connection', runner.getCurrentStep()?.phase === 'assemble' && calls.includes('assemble') && calls.includes('connections-off'));
   await runner.next();
@@ -361,12 +361,12 @@ async function main(): Promise<void> {
     robotDemo[5].actions.some((a) => a.kind === 'verify-selected' && a.componentId === 'robot-shoulder'),
   );
   check(
-    'robot bước 8 lắp ráp rồi cố tình lắp sai bàn kẹp',
+    'robot bước 8 lắp ráp rồi cố tình lắp sai bàn tay phải',
     robotDemo[7].actions.some((a) => a.kind === 'assemble-all') &&
       robotDemo[7].actions.some((a) => a.kind === 'misplace' && a.componentId === 'robot-gripper'),
   );
   check(
-    'robot bước 9 kiểm tra (mong đợi lỗi) rồi sửa bàn kẹp vào đúng connector',
+    'robot bước 9 kiểm tra (mong đợi lỗi) rồi sửa bàn tay phải vào đúng connector',
     robotDemo[8].expectFailure === true &&
       robotDemo[8].actions.some((a) => a.kind === 'validate') &&
       robotDemo[8].actions.some((a) => a.kind === 'snap' && a.componentId === 'robot-gripper'),
@@ -381,8 +381,8 @@ async function main(): Promise<void> {
     check(`kịch bản ${modelId} đúng 6 bước`, buildDemoScript(modelId).length === 6);
   }
   check(
-    'trạng thái demo robot: đế + thân đã lắp, tay chưa lắp',
-    JSON.stringify(demoAssembledIds('robot')) === JSON.stringify(['robot-base', 'robot-torso']),
+    'trạng thái demo robot: bệ, hai chân, khung chậu, thân đã lắp; đầu và tay chưa lắp',
+    JSON.stringify(demoAssembledIds('robot')) === JSON.stringify(['robot-base', 'robot-leg-right', 'robot-leg-left', 'robot-pelvis', 'robot-torso']),
   );
   check(
     'trạng thái demo tàu: ray + 6 bogie đã lắp',
@@ -398,7 +398,7 @@ async function main(): Promise<void> {
       switch (action.kind) {
         case 'validate':
           return demoMisplaced
-            ? { ok: false, message: 'Kiểm tra: 86% — 1 sai (bàn kẹp sai vị trí).' }
+            ? { ok: false, message: 'Kiểm tra: 86% — 1 sai (bàn tay phải sai vị trí).' }
             : { ok: true, message: 'Kiểm tra: ĐẠT 100%.' };
         case 'misplace':
           demoMisplaced = true;
@@ -468,7 +468,7 @@ async function main(): Promise<void> {
     `status=${demoRunner3.getStatus()}, steps=${demoRunner3.getResults().length}`,
   );
 
-  // ================= 11. Validation thật: lắp sai bàn kẹp → báo lỗi → sửa → đạt =================
+  // ================= 11. Validation thật: lắp sai bàn tay phải → báo lỗi → sửa → đạt =================
   const robotSpecs = defOf('robot').specs;
   function stateFor(spec: ComponentSpec, override?: Partial<ComponentLiveState>): ComponentLiveState {
     return {
@@ -495,7 +495,7 @@ async function main(): Promise<void> {
   }
   const reportBad = validateAssemblyState('robot', 'Robot', robotSpecs, misplaced);
   check(
-    'validation sau khi lắp sai bàn kẹp: invalid + gripper WRONG_POSITION',
+    'validation sau khi lắp sai bàn tay phải: invalid + gripper WRONG_POSITION',
     reportBad.valid === false &&
       reportBad.items.some((i) => i.componentId === 'robot-gripper' && i.issues.some((issue) => issue.code === 'WRONG_POSITION')),
     JSON.stringify(reportBad.items.find((i) => i.componentId === 'robot-gripper')?.issues),
@@ -504,7 +504,7 @@ async function main(): Promise<void> {
   const fixed = new Map<string, ComponentLiveState>();
   for (const spec of robotSpecs) fixed.set(spec.id, stateFor(spec));
   const reportFixed = validateAssemblyState('robot', 'Robot', robotSpecs, fixed);
-  check('validation sau khi sửa bàn kẹp: valid + 100% (demo hoàn thiện được)', reportFixed.valid === true && reportFixed.percent === 100);
+  check('validation sau khi sửa bàn tay phải: valid + 100% (demo hoàn thiện được)', reportFixed.valid === true && reportFixed.percent === 100);
 
   // ================= 12. Kịch bản demo cho mọi mô hình đều có bước hoàn thiện + trình chiếu =================
   for (const modelId of ['robot', 'pc', 'train', 'bridge'] as const) {

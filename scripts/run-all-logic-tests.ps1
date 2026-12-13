@@ -1,4 +1,4 @@
-﻿# Runner gộp unit test logic Phase 3–16 — SpaceMotion Web Edition.
+﻿# Runner gộp unit test logic Phase 3–17 — SpaceMotion Web Edition.
 #
 # Chạy toàn bộ test logic bằng MỘT lệnh (từ D:\NCKH4cham0):
 #   npm test
@@ -26,6 +26,7 @@ $phases = @(
   @{ n = '14'; file = 'phase14-logic-test.ts'; strict = $true }
   @{ n = '15'; file = 'phase15-logic-test.ts'; strict = $true }
   @{ n = '16'; file = 'phase16-logic-test.ts'; strict = $true }
+  @{ n = '17'; file = 'phase17-logic-test.ts'; strict = $true }
 )
 
 $total = 0
