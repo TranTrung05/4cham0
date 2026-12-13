@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Unit test logic Phase 14 — Nghe mờ + giữ tay 2 giây + vuốt xoay:
  * 1. Fuzzy intent: không dấu, từ nghe nhầm (Levenshtein), từ đệm, alias mới —
  *    khớp đúng lệnh; từ mơ hồ (2 lệnh cùng gần) thì KHÔNG đoán mò; lệnh cũ
@@ -617,9 +617,9 @@ async function main(): Promise<void> {
       selectUsableHands([{ landmarks: halfOut, handedness: 'right', score: 0.99 }]).length === 0,
     );
     check(
-      'classifier mặc định: ngưỡng 0,60 (hạ từ 0,65), ổn định 4 frame (giữ nguyên)',
+      'classifier mặc định: ngưỡng 0,60 (hạ từ 0,65), ổn định 3 frame (Phase 16 hạ từ 4 theo detect ~60fps)',
       DEFAULT_GESTURE_CLASSIFIER_CONFIG.confidenceThreshold === 0.6 &&
-        DEFAULT_GESTURE_CLASSIFIER_CONFIG.stableFrames === 4,
+        DEFAULT_GESTURE_CLASSIFIER_CONFIG.stableFrames === 3,
       JSON.stringify(DEFAULT_GESTURE_CLASSIFIER_CONFIG),
     );
     // Tay thật (bàn tay mở tổng hợp) vẫn chốt sau 4 frame với ngưỡng 0,60.

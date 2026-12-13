@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Settings & Configuration — cấu hình người dùng, lưu localStorage (module 17/18).
  * Phase 1: cài đặt thật, dùng ngay — mô hình mặc định, tự xoay, độ nhạy zoom, màu nhấn.
  * Không chứa secret/key.
@@ -50,7 +50,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gestureEnabled: false,
   gestureConfidence: 0.6,
   gestureSmoothing: 0.72,
-  gestureStableFrames: 4,
+  gestureStableFrames: 3, // Phase 16: detect ~60 fps nên 3 frame đã đủ ổn định, chốt cử chỉ nhanh hơn.
   gestureCalibrationInset: 0.1,
   backendUrl: '',
 };

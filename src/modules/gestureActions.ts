@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Gesture → Action (Phase 5) — ánh xạ cử chỉ tay đã nhận diện chắc chắn thành
  * hành động thật trong Viewer/Assembly (master prompt §23):
  * - Bàn tay mở: bật chế độ điều khiển (di chuyển tay → xoay mô hình quanh trục Y
@@ -120,7 +120,7 @@ export interface SwipeHint {
 }
 
 const ORBIT_GAIN = 2.5; // radian xoay camera cho mỗi đơn vị dịch tay (chuẩn hóa 0..1).
-const ORBIT_DEADZONE = 0.004; // dịch tay nhỏ hơn thì bỏ qua (chống rung).
+const ORBIT_DEADZONE = 0.002; // Phase 16: hạ từ 0,004 — detect ~60 fps thì dịch tay mỗi frame nhỏ đi một nửa; giữ 0,004 sẽ nuốt mất chuyển động xoay chậm. Rung đã do One-Euro ở engine nén.
 const ORBIT_MAX_PER_FRAME = 0.05; // kẹp xoay mỗi frame để không giật.
 const ZOOM_MIN_RATIO_DELTA = 0.015; // |tỉ lệ - 1| nhỏ hơn thì không zoom.
 const ZOOM_THROTTLE_MS = 80;

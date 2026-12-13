@@ -120,6 +120,13 @@ interface DragState {
   lastEvaluation: SnapEvaluation | null;
   /** true: kéo bằng cử chỉ — bắt đầu ngay, luôn ở chế độ Di chuyển. */
   gesture: boolean;
+  /**
+   * Phase 16 — điểm đích của kéo cử chỉ (đã kẹp bounds). moveGestureDrag chỉ
+   * cập nhật đích theo nhịp detect; vòng render nội suy vị trí linh kiện về
+   * đích mỗi khung hình (updateGestureDrag) nên linh kiện trượt mượt 60 fps
+   * kể cả khi detect chậm hơn. Kéo chuột không dùng (target luôn null).
+   */
+  target: THREE.Vector3 | null;
   bounds: { min: THREE.Vector3; max: THREE.Vector3 };
 }
 
@@ -1167,6 +1174,7 @@ export class Viewer {
       lastY: startY,
       lastEvaluation: null,
       gesture,
+      target: null,
       bounds: {
         min: new THREE.Vector3(box.min.x / scale - 1, -1, box.min.z / scale - 1),
         max: new THREE.Vector3(box.max.x / scale + 1, 4, box.max.z / scale + 1),
@@ -1212,11 +1220,18 @@ export class Viewer {
       const point = this.rayToPlaneAtNdc(nx, ny, state.plane);
       if (point) {
         const next = point.sub(state.grabOffset);
-        comp.group.position.set(
+        const clamped = new THREE.Vector3(
           THREE.MathUtils.clamp(next.x, state.bounds.min.x, state.bounds.max.x),
           THREE.MathUtils.clamp(next.y, state.bounds.min.y, state.bounds.max.y),
           THREE.MathUtils.clamp(next.z, state.bounds.min.z, state.bounds.max.z),
         );
+        if (state.gesture) {
+          // Phase 16 — chỉ ghi đích; updateGestureDrag nội suy theo khung
+          // render. Đánh giá snap/magnetic chạy ở đó theo vị trí thật.
+          state.target = clamped;
+          return;
+        }
+        comp.group.position.copy(clamped);
       }
     }
     state.lastEvaluation = this.evaluateCurrentDrag(state.componentId, comp.group);
@@ -1235,8 +1250,47 @@ export class Viewer {
     this.updateMagneticVisuals(state.componentId, state.lastEvaluation);
   }
 
+  /**
+   * Phase 16 — nội suy linh kiện đang kéo bằng cử chỉ về điểm đích của tay
+   * theo khung render (hệ số độc lập fps: 1-exp(-dt·18), hằng số thời gian
+   * ~55 ms — đủ nhanh để không cảm thấy trễ, đủ mượt để xóa giật nhịp
+   * detect). Sau khi dịch chuyển mới đánh giá Smart Snap + hút magnetic
+   * (lực hút quy đổi theo dt để giữ đúng cảm giác PULL_STRENGTH ở 30 bước/s
+   * như trước, không mạnh lên chỉ vì render 60 fps).
+   */
+  private updateGestureDrag(dt: number): void {
+    const state = this.dragState;
+    if (!state?.gesture || !state.dragging || !state.target || !this.currentModel) return;
+    const comp = this.currentModel.components.find((c) => c.spec.id === state.componentId);
+    if (!comp) return;
+    const k = 1 - Math.exp(-dt * 18);
+    comp.group.position.lerp(state.target, k);
+    if (comp.group.position.distanceToSquared(state.target) < 1e-8) {
+      comp.group.position.copy(state.target);
+    }
+    state.lastEvaluation = this.evaluateCurrentDrag(state.componentId, comp.group);
+    const mag = this.computeMagnetic(state.componentId);
+    if (mag?.shouldPull && mag.pullTarget) {
+      const pull = 1 - Math.pow(1 - mag.pullFactor, dt * 30);
+      const pulled = magneticPull(
+        [comp.group.position.x, comp.group.position.y, comp.group.position.z],
+        mag.pullTarget,
+        pull,
+      );
+      comp.group.position.set(pulled[0], pulled[1], pulled[2]);
+      state.lastEvaluation = this.evaluateCurrentDrag(state.componentId, comp.group);
+    }
+    this.updateMagneticVisuals(state.componentId, state.lastEvaluation);
+  }
+
   /** Thả linh kiện: khôi phục controls/ghost/highlight, báo AppShell đánh giá snap. */
   private endDrag(state: DragState): void {
+    // Phase 16 — đánh giá cuối theo vị trí thật lúc thả (nội suy có thể chưa
+    // chạm đích tay; snap quyết định theo nơi linh kiện đang đứng).
+    if (state.gesture && this.currentModel) {
+      const comp = this.currentModel.components.find((c) => c.spec.id === state.componentId);
+      if (comp) state.lastEvaluation = this.evaluateCurrentDrag(state.componentId, comp.group);
+    }
     this.dragState = null;
     this.controls.enabled = true;
     this.clearGhost();
@@ -1666,6 +1720,7 @@ export class Viewer {
     this.animationId = requestAnimationFrame(this.animate);
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.tickHandlers.forEach((handler) => handler(dt));
+    this.updateGestureDrag(dt);
     this.updateSnapPulse(dt);
     this.updateTweens(dt);
     this.updateScan(dt);

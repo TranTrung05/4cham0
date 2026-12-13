@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Unit test logic Phase 15 — Cân bằng lại nhận diện tay (patch sau Phase 14):
  * 1. Ngưỡng MediaPipe quay về mặc định 0,5/0,5/0,5 (Phase 14 tăng lên
  *    0,7/0,7/0,6 đã "đói" detection: tay thật trong ánh sáng phòng bình
@@ -211,9 +211,9 @@ async function main(): Promise<void> {
       `nhận ${MEDIAPIPE_NUM_HANDS}`,
     );
     check(
-      'classifier mặc định: ngưỡng 0,60 (hạ từ 0,65), ổn định 4 frame (giữ nguyên)',
+      'classifier mặc định: ngưỡng 0,60 (hạ từ 0,65), ổn định 3 frame (Phase 16 hạ từ 4 theo detect ~60fps)',
       DEFAULT_GESTURE_CLASSIFIER_CONFIG.confidenceThreshold === 0.6 &&
-        DEFAULT_GESTURE_CLASSIFIER_CONFIG.stableFrames === 4,
+        DEFAULT_GESTURE_CLASSIFIER_CONFIG.stableFrames === 3,
       JSON.stringify(DEFAULT_GESTURE_CLASSIFIER_CONFIG),
     );
     check(

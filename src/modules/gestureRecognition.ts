@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Gesture Recognition (module 12/18) — ENGINE THẬT, Phase 5 (Gesture Control).
  *
  * MediaPipe Hands chạy 100% local, không gửi video/frame đi đâu:
@@ -29,6 +29,7 @@ import type {
   HandLandmarkerResult,
 } from '@mediapipe/tasks-vision';
 import { classifyHandSignal, HAND_SIGNAL_NONE, type HandSignal } from './handSignal';
+import { PointerOneEuroFilter } from './oneEuro';
 
 /** Một điểm khớp tay, tọa độ chuẩn hóa 0..1 trên khung hình camera (đã lật gương). */
 export interface HandLandmark {
@@ -118,7 +119,7 @@ export interface GestureFrameResult {
  * định của MediaPipe (0,5/0,5/0,5): detection hào phóng, chống nhận nhầm
  * dồn về vùng dwell 2 giây (đã chứng minh ở Phase 14).
  * Delegate: GPU trước (WebGL — chung GPU với Three.js; vòng detect đã
- * thắt 33 ms/frame nên không tranh GPU), lỗi thì fallback CPU (đã có sẵn
+ * thắt 16 ms/frame nên không tranh GPU quá mức), lỗi thì fallback CPU (đã có sẵn
  * trong initInner). HandLandmarker (.task) KHÔNG có tùy chọn model
  * complexity như giải pháp Hands cũ — model trong bundle là cố định.
  * numHands giữ 2 (không phải 1): cử chỉ zoom 2 tay + xoay cổ tay cần tay
@@ -135,7 +136,7 @@ export const MEDIAPIPE_NUM_HANDS = 2;
 export interface GestureClassifierConfig {
   /** Ngưỡng tin cậy tối thiểu để chốt một cử chỉ (mặc định 0,60 — Phase 15 hạ từ 0,65: 0,65 chặn cả cử chỉ thật khi tay hơi mờ; chống nhận nhầm dồn về vùng dwell 2 giây, không dồn về ngưỡng. Tay nửa mở nửa nắm vẫn bị chặn vì classifier trả UNKNOWN, conf 0.) */
   confidenceThreshold: number;
-  /** Số frame liên tiếp cùng nhãn mới chốt đổi cử chỉ (mặc định 4 — Phase 14 giữ nguyên: tăng lên 5 làm chậm cử chỉ thật và phá nhịp thoát pinch đã kiểm chứng ở Phase 5). */
+  /** Số frame liên tiếp cùng nhãn mới chốt đổi cử chỉ (mặc định 3 — Phase 16 hạ từ 4 vì detect tăng ~30→~60 fps: 3 frame ở 60 fps ≈ 50 ms, nhanh hơn 4 frame ở 30 fps ≈ 133 ms mà vẫn đủ chống nhấp nháy; chống nhận nhầm chính vẫn là dwell 2 giây + ngưỡng tin cậy 0,6). */
   stableFrames: number;
   /** Trọng số của vị trí cũ khi làm mượt con trỏ 0..0,9 (mặc định 0,72 — như gốc). */
   smoothing: number;
@@ -143,7 +144,7 @@ export interface GestureClassifierConfig {
 
 export const DEFAULT_GESTURE_CLASSIFIER_CONFIG: GestureClassifierConfig = {
   confidenceThreshold: 0.6,
-  stableFrames: 4,
+  stableFrames: 3,
   smoothing: 0.72,
 };
 
@@ -440,13 +441,14 @@ export class GestureClassifier {
       this.candN = 1;
     }
 
-    // Thoát pinch cần nhiều frame hơn (8 nếu sang nắm tay, 5 nếu sang cử chỉ khác)
-    // để không thả vật nhầm khi tay chuyển tư thế.
+    // Thoát pinch cần nhiều frame hơn (6 nếu sang nắm tay, 4 nếu sang cử chỉ khác
+    // — Phase 16 hạ từ 8/5 theo fps detect cao hơn, thời gian chờ thực tế vẫn
+    // ngắn hơn trước) để không thả vật nhầm khi tay chuyển tư thế.
     const need =
       this.current === 'PINCH' && label !== 'PINCH'
         ? label === 'FIST'
-          ? 8
-          : 5
+          ? 6
+          : 4
         : this.config.stableFrames;
     const events: GestureActionEvent[] = [];
     if (this.candN >= need && label !== this.current) {
@@ -752,7 +754,7 @@ interface WasmCoreModule {
   WasmHandPipeline: new () => WasmHandPipeline;
 }
 
-const DETECT_INTERVAL_MS = 33; // ~30 FPS — nhường GPU cho WebGL 3D (như gốc).
+const DETECT_INTERVAL_MS = 16; // Phase 16: ~60 FPS tối đa (detectForVideo đồng bộ nên rAF tự giới hạn theo tốc độ thật của máy; máy yếu vẫn chạy mức nó chịu được, không dồn frame). Trước đây 33 ms (~30 FPS) làm con trỏ/kéo linh kiện giật theo nhịp detect.
 const CAMERA_TIMEOUT_MS = 15000;
 
 export class GestureRecognition {
@@ -777,6 +779,12 @@ export class GestureRecognition {
   private flatBuf = new Float32Array(63);
   /** Phase 15 — handedness của tay chính frame trước (để selectUsableHands giữ tay chính ổn định). */
   private primaryHandedness: 'left' | 'right' | null = null;
+  /**
+   * Phase 16 — One-Euro áp lên con trỏ CUỐI CÙNG ở tầng engine, cho cả hai
+   * backend WASM lẫn TS (WASM biên dịch sẵn không đổi được hệ số EMA nội bộ
+   * của nó; lọc thích ứng ở đây mới là chỗ quyết định độ mượt cảm nhận).
+   */
+  private pointerFilter = new PointerOneEuroFilter();
 
   constructor(callbacks: GestureEngineCallbacks) {
     this.callbacks = callbacks;
@@ -950,7 +958,7 @@ export class GestureRecognition {
     const requestId = ++this.requestId;
     const request = navigator.mediaDevices
       .getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
         audio: false,
       })
       .then((stream) => {
@@ -1005,6 +1013,7 @@ export class GestureRecognition {
     }
     this.classifier.reset();
     this.tracker.reset();
+    this.pointerFilter.reset();
     this.running = true;
     this.demo = false;
     this.lastVideoTime = -1;
@@ -1027,6 +1036,7 @@ export class GestureRecognition {
     this.running = true;
     this.classifier.reset();
     this.tracker.reset();
+    this.pointerFilter.reset();
     this.setStatus(
       'demo',
       'Chế độ tay giả lập (demo — không dùng camera thật): tay tổng hợp đang chạy qua đúng pipeline phân loại.',
@@ -1081,6 +1091,7 @@ export class GestureRecognition {
     if (this.video) this.video.srcObject = null;
     this.classifier.reset();
     this.tracker.reset();
+    this.pointerFilter.reset();
     this.setStatus('idle', 'Cử chỉ tay đang tắt — bấm “Bật camera” để dùng.');
   }
 
@@ -1186,6 +1197,8 @@ export class GestureRecognition {
     }
     const extra = this.tracker.update(usable, aspect, base.gesture, tSec);
     if (extra.length > 0) base.events = [...base.events, ...extra];
+    // Phase 16 — làm mượt thích ứng con trỏ cuối (cả WASM lẫn TS).
+    if (base.pointer) base.pointer = this.pointerFilter.filter(base.pointer, tSec);
     // Phase 15 — tín hiệu tay trực tiếp: tay tốt nhất (điểm cao nhất) trong
     // các tay MediaPipe vừa phát hiện (kể cả tay chưa đủ trong khung).
     const bestRaw = hands.length > 0 ? hands.reduce((a, b) => (b.score > a.score ? b : a)) : null;
@@ -1214,6 +1227,11 @@ export class GestureRecognition {
     }
     // Phase 15 — mất tay thì tín hiệu về "Không thấy tay".
     base.signal = HAND_SIGNAL_NONE;
+    // Phase 16 — hết tay hẳn thì reset One-Euro để lần thấy tay sau không
+    // bị kéo từ vị trí cũ (nhảy điểm); còn giữ pointer cũ trong ân hạn
+    // mất dấu thoáng qua thì lọc tiếp cho liền mạch.
+    if (base.pointer) base.pointer = this.pointerFilter.filter(base.pointer, tSec);
+    else this.pointerFilter.reset();
     return base;
   }
 

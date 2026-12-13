@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Unit test logic Phase 5 — Gesture Control: bộ phân loại cử chỉ (port TS của
  * JsFallbackPipeline), TwoHandWristTracker (2 tay + xoay cổ tay), vùng hiệu
  * chỉnh, và GestureActionController (ánh xạ cử chỉ → Viewer) với Viewer giả.
@@ -90,12 +90,13 @@ function main(): void {
     ),
   );
 
-  // ---------- 2. Bàn tay mở: chưa đủ frame thì chưa chốt, đủ 4 frame thì ACTIVATE ----------
+  // ---------- 2. Bàn tay mở: chưa đủ frame thì chưa chốt, đủ 3 frame thì ACTIVATE ----------
+  // (Phase 16: stableFrames 4 → 3 theo detect ~60 fps.)
   const cOpen = new GestureClassifier();
-  const rOpen3 = feed(cOpen, hand('OPEN_PALM'), 3, 0);
-  check('bàn tay mở 3 frame → chưa chốt (none)', rOpen3.gesture === 'none', rOpen3.gesture);
+  const rOpen2 = feed(cOpen, hand('OPEN_PALM'), 2, 0);
+  check('bàn tay mở 2 frame → chưa chốt (none)', rOpen2.gesture === 'none', rOpen2.gesture);
   const rOpen4 = feed(cOpen, hand('OPEN_PALM'), 1, 0.1);
-  check('bàn tay mở 4 frame → open-palm', rOpen4.gesture === 'open-palm', rOpen4.gesture);
+  check('bàn tay mở 3 frame → open-palm', rOpen4.gesture === 'open-palm', rOpen4.gesture);
   check(
     'bàn tay mở → sự kiện ACTIVATE',
     rOpen4.events.some((e) => e.action === 'ACTIVATE' && e.gesture === 'OPEN_PALM'),
@@ -105,11 +106,11 @@ function main(): void {
 
   // ---------- 3. Chỉ 1 ngón → SELECT; chụm → GRAB; nắm → HOLD; 2 ngón → SWITCH_MODE ----------
   const cPoint = new GestureClassifier();
-  const rPoint = feed(cPoint, hand('POINTING'), 4, 0);
+  const rPoint = feed(cPoint, hand('POINTING'), 3, 0); // Phase 16: chốt ở frame 3
   check('chỉ 1 ngón → point + SELECT', rPoint.gesture === 'point' && rPoint.events.some((e) => e.action === 'SELECT'));
 
   const cPinch = new GestureClassifier();
-  const rPinch = feed(cPinch, hand('PINCH', 0.4, 0.55), 4, 0);
+  const rPinch = feed(cPinch, hand('PINCH', 0.4, 0.55), 3, 0);
   check('chụm ngón → pinch + GRAB', rPinch.gesture === 'pinch' && rPinch.events.some((e) => e.action === 'GRAB'));
   check('chụm ngón → state GRABBING', rPinch.state === 'GRABBING', rPinch.state);
   check(
@@ -119,11 +120,11 @@ function main(): void {
   );
 
   const cFist = new GestureClassifier();
-  const rFist = feed(cFist, hand('FIST'), 4, 0);
+  const rFist = feed(cFist, hand('FIST'), 3, 0);
   check('nắm tay → fist + HOLD (không phải CANCEL)', rFist.gesture === 'fist' && rFist.events.some((e) => e.action === 'HOLD'));
 
   const cTwo = new GestureClassifier();
-  const rTwo = feed(cTwo, hand('TWO_FINGERS'), 4, 0);
+  const rTwo = feed(cTwo, hand('TWO_FINGERS'), 3, 0);
   check('hai ngón → two-fingers + SWITCH_MODE', rTwo.gesture === 'two-fingers' && rTwo.events.some((e) => e.action === 'SWITCH_MODE'));
 
   // ---------- 4. Kéo bằng pinch: MOVE khi tay dịch đủ xa ----------
@@ -187,8 +188,9 @@ function main(): void {
   feed(cExit, hand('PINCH'), 4, 0);
   const rExit4 = feed(cExit, hand('FIST'), 4, 0.2);
   check('pinch → nắm 4 frame: vẫn pinch', rExit4.gesture === 'pinch', rExit4.gesture);
-  const rExit8 = feed(cExit, hand('FIST'), 4, 0.4);
-  check('pinch → nắm 8 frame: thành fist + RELEASE', rExit8.gesture === 'fist' && rExit8.events.some((e) => e.action === 'RELEASE'));
+  // Phase 16: thoát pinch sang nắm tay 8 → 6 frame.
+  const rExit8 = feed(cExit, hand('FIST'), 2, 0.4);
+  check('pinch → nắm 6 frame: thành fist + RELEASE', rExit8.gesture === 'fist' && rExit8.events.some((e) => e.action === 'RELEASE'));
 
   // ---------- 8. Mất tay: giữ 8 frame rồi mới về NO_HAND + RELEASE ----------
   const cLost = new GestureClassifier();
