@@ -27,6 +27,9 @@
 
 ---
 
+> **Cách nhanh nhất:** nháy đúp `CHAY_DEMO.bat` ở thư mục gốc. File này tự cài thư viện lần đầu,
+> bật server và mở trình duyệt. Các bước dưới đây dành cho khi muốn chạy tay.
+
 ## 2. Cài đặt lần đầu (chỉ làm 1 lần)
 
 Mở **PowerShell**, chạy:
