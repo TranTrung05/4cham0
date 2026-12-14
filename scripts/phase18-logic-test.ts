@@ -35,13 +35,15 @@ function main(): void {
   check('điểm theo loại cá: thường 1, lớn 2, vàng 3',
     FISH_POINTS.normal === 1 && FISH_POINTS.big === 2 && FISH_POINTS.gold === 3);
 
-  // Vợt theo tọa độ tay chuẩn hóa.
+  // Vợt theo tọa độ tay chuẩn hóa (khuếch đại 1.25x quanh tâm, Phase 18.1).
   game.setNetTargetNormalized(0, 0);
   check('tay góc trên-trái -> vợt trái-trên', game.netX === -TANK_X && game.netY === TANK_Y);
   game.setNetTargetNormalized(1, 1);
   check('tay góc dưới-phải -> vợt phải-dưới', game.netX === TANK_X && game.netY === -TANK_Y);
   game.setNetTargetNormalized(0.5, 0.5);
   check('tay giữa khung -> vợt giữa bể', game.netX === 0 && game.netY === 0);
+  game.setNetTargetNormalized(0.7, 0.5);
+  check('khuếch đại tay 1.25x: tay 0.7 -> vợt 0.75 bể', Math.abs(game.netX - TANK_X * 0.5) < 1e-9);
 
   // Cá bơi lâu vẫn trong thể tích bể (kể cả độ sâu).
   for (let i = 0; i < 60 * 30; i++) game.update(1 / 60);
@@ -67,12 +69,23 @@ function main(): void {
   check('bể vẫn đủ cá sau khi bắt (cá mới thay vào)', game2.fish.length === FISH_COUNT);
   check('cooldown chặn chụp liên tục', game2.catchNow().length === 0);
 
-  // Cá quá xa độ sâu vợt hoặc ngoài bán kính thì không bắt được.
+  // Phase 18.1: bỏ điều kiện độ sâu — cá sâu xa vẫn bắt được nếu trong vợt.
   const game3 = new BoothGameLogic(() => 0.5);
   game3.start();
   for (const f of game3.fish) { f.x = 0; f.y = 0; f.z = TANK_Z_MIN; }
   game3.setNetTargetNormalized(0.5, 0.5);
-  check('cá ở sâu xa mặt phẳng vợt không bị bắt', game3.catchNow().length === 0);
+  check('cá ở sâu xa vẫn bắt được (không xét độ sâu)', game3.catchNow().length >= 1);
+  // Bán kính vợt lớn: cá lệch tâm 1.5 đơn vị vẫn trong vợt 1.7.
+  const game3b = new BoothGameLogic(() => 0.5);
+  game3b.start();
+  for (const f of game3b.fish) { f.x = 99; f.y = 99; f.z = NET_Z; }
+  game3b.fish[0].x = 1.5; game3b.fish[0].y = 0;
+  game3b.setNetTargetNormalized(0.5, 0.5);
+  check('cá lệch tâm 1.5 vẫn trong bán kính vợt 1.7', game3b.catchNow().length === 1);
+  // Cooldown ngắn: sau 0.3s chụp lại được (giữ chụm tự chụp lặp).
+  for (let i = 0; i < 18; i++) game3b.update(1 / 60);
+  game3b.fish[0].x = 0; game3b.fish[0].y = 0;
+  check('sau cooldown 0.25s chụp lại ăn tiếp', game3b.catchNow().length >= 1);
   const game4 = new BoothGameLogic(() => 0.5);
   game4.start();
   for (const f of game4.fish) { f.x = TANK_X; f.y = TANK_Y; f.z = NET_Z; }
@@ -84,7 +97,7 @@ function main(): void {
   game5.start();
   const early = game5.speedMultiplier();
   for (let i = 0; i < 60 * 8; i++) game5.update(1 / 60);
-  check('cuối lượt cá nhanh hơn đầu lượt', game5.speedMultiplier() > early * 1.3);
+  check('cuối lượt cá nhanh hơn đầu lượt', game5.speedMultiplier() > early * 1.25);
 
   // Hết 10 giây -> finished -> tự về attract; danh hiệu theo điểm.
   let finished = 0;

@@ -22,9 +22,11 @@ import type { GestureFrameResult } from './gestureRecognition';
 export interface BoothGameOptions {
   /** Gọi khi mở game để shell bật camera nếu chưa chạy (khách giơ tay là chơi). */
   onOpen?: () => void;
+  /** Gọi khi đóng game để shell khôi phục ngưỡng nhận diện của demo chính. */
+  onClose?: () => void;
 }
 
-const HAND_ARM_SEC = 0.6;
+const HAND_ARM_SEC = 0.35; // Phase 18.1: giơ tay 0.35s là bắt đầu (trước 0.6s)
 const FISH_COLORS: Record<FishKind, number> = {
   normal: 0x00e5ff,
   gold: 0xffd34d,
@@ -51,6 +53,8 @@ export class BoothGame {
   private hudTime: HTMLDivElement;
   private hudCenter: HTMLDivElement;
   private hudHint: HTMLDivElement;
+  private hudStatus: HTMLDivElement;
+  private handGuide: HTMLDivElement;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
@@ -66,7 +70,12 @@ export class BoothGame {
   private lastMs = 0;
   private handArmSec = 0;
   private lastHandMs = 0;
-  private prevGesture = 'none';
+  private openedMs = 0;
+  private lastFrameMs = 0; // frame cử chỉ gần nhất (camera có đang chạy không)
+  private lastHandSeenMs = 0; // lần cuối thấy tay
+  private cameraStatusText = ''; // shell báo kết quả bật camera
+  private signalLabel = '';
+  private statusShown = '';
   private netSmoothX = 0;
   private netSmoothY = 0;
   private netSnap = 0; // 1 ngay khi chụp bắt, decay về 0 (vợt co lại)
@@ -98,6 +107,10 @@ export class BoothGame {
       <div data-hud="time" style="position:absolute;top:18px;right:24px;font-size:36px;font-weight:700;text-shadow:0 0 14px #00b4fc"></div>
       <div data-hud="center" style="position:absolute;left:0;right:0;top:12%;text-align:center;font-size:44px;font-weight:700;line-height:1.35;text-shadow:0 0 22px #008dfc;padding:0 24px"></div>
       <div data-hud="hint" style="position:absolute;left:0;right:0;bottom:28px;text-align:center;font-size:21px;opacity:.95;text-shadow:0 0 10px #000"></div>
+      <div data-hud="status" style="position:absolute;top:74px;left:50%;transform:translateX(-50%);font-size:19px;font-weight:600;padding:7px 18px;border-radius:999px;background:rgba(2,24,38,.82);border:1px solid rgba(255,211,77,.8);color:#ffe9a8;text-shadow:0 0 8px #000;white-space:nowrap"></div>
+      <div data-hud="guide" style="position:absolute;left:27%;right:27%;top:24%;bottom:24%;border:3px dashed rgba(0,229,255,.75);border-radius:28px;pointer-events:none;display:none">
+        <div style="position:absolute;left:0;right:0;bottom:-42px;text-align:center;font-size:20px;font-weight:600;color:#c8fbff;text-shadow:0 0 10px #000">Đưa tay vào khung này, cách camera 40-60cm</div>
+      </div>
       <div style="position:absolute;bottom:16px;right:16px;display:flex;gap:8px">
         <button type="button" data-act="mirror" style="${btn}">Lật gương (M)</button>
         <button type="button" data-act="sound" style="${btn}">Âm thanh: bật</button>
@@ -108,6 +121,8 @@ export class BoothGame {
     this.hudTime = this.overlay.querySelector('[data-hud="time"]') as HTMLDivElement;
     this.hudCenter = this.overlay.querySelector('[data-hud="center"]') as HTMLDivElement;
     this.hudHint = this.overlay.querySelector('[data-hud="hint"]') as HTMLDivElement;
+    this.hudStatus = this.overlay.querySelector('[data-hud="status"]') as HTMLDivElement;
+    this.handGuide = this.overlay.querySelector('[data-hud="guide"]') as HTMLDivElement;
     this.overlay.querySelector('[data-act="close"]')?.addEventListener('click', () => this.close());
     this.overlay.querySelector('[data-act="mirror"]')?.addEventListener('click', () => this.toggleMirror());
     const soundBtn = this.overlay.querySelector('[data-act="sound"]') as HTMLButtonElement | null;
@@ -152,7 +167,10 @@ export class BoothGame {
     this.launchBtn.style.display = 'none';
     this.logic.resetToAttract();
     this.handArmSec = 0;
-    this.prevGesture = 'none';
+    this.lastFrameMs = 0;
+    this.lastHandSeenMs = 0;
+    this.cameraStatusText = 'Đang mở camera…';
+    this.openedMs = performance.now();
     this.resize();
     this.lastMs = performance.now();
     cancelAnimationFrame(this.rafId);
@@ -162,6 +180,7 @@ export class BoothGame {
 
   close(): void {
     this.open_ = false;
+    this.opts.onClose?.();
     this.overlay.style.display = 'none';
     this.launchBtn.style.display = '';
     cancelAnimationFrame(this.rafId);
@@ -177,12 +196,22 @@ export class BoothGame {
     this.renderer = null;
   }
 
+  /** Shell báo kết quả bật camera để hiện ngay trên HUD game (không im lặng). */
+  setCameraStatus(text: string): void {
+    this.cameraStatusText = text;
+  }
+
   /** Shell chuyển tiếp frame cử chỉ khi game đang mở (demo chính không nhận lệnh). */
   handleGestureFrame(result: GestureFrameResult): void {
     if (!this.open_) return;
     const now = performance.now();
+    this.lastFrameMs = now;
     const hasHand = result.handCount > 0 && result.pointer !== null;
     if (hasHand && result.pointer) {
+      this.lastHandSeenMs = now;
+      this.signalLabel = result.signal
+        ? `${result.signal.label} (${Math.round(result.signal.confidence * 100)}%)`
+        : '';
       const nx = result.pointer[0];
       this.logic.setNetTargetNormalized(this.mirrored ? 1 - nx : nx, result.pointer[1]);
       if (this.logic.state === 'attract') {
@@ -193,13 +222,20 @@ export class BoothGame {
           this.startRound();
         }
       } else if (this.logic.state === 'playing') {
-        // Chụm ngón = chụp bắt, kích hoạt theo cạnh (chuyển sang pinch).
-        if (result.gesture === 'pinch' && this.prevGesture !== 'pinch') this.doCatch();
+        // Phase 18.1 — chụp bắt nhạy tối đa: chụm ổn định, chụm thô (raw),
+        // hoặc nắm tay đều chụp; GIỮ chụm/nắm thì tự chụp lặp lại theo
+        // cooldown của logic (cá bơi vào vợt là ăn), không cần canh cạnh.
+        const pinching =
+          result.gesture === 'pinch' || result.gesture === 'fist' ||
+          result.raw === 'PINCH' || result.raw === 'FIST';
+        if (pinching) this.doCatch();
       }
-    } else {
-      this.handArmSec = 0;
+    } else if (this.lastHandMs) {
+      // Mất tay thoáng qua: giảm dần bộ đếm giơ tay thay vì xóa sạch,
+      // lượt đang chơi không bị hủy, vợt giữ nguyên vị trí cuối.
+      const dt = Math.min((now - this.lastHandMs) / 1000, 0.2);
+      this.handArmSec = Math.max(0, this.handArmSec - dt * 0.5);
     }
-    this.prevGesture = result.gesture;
     this.lastHandMs = now;
   }
 
@@ -450,7 +486,7 @@ export class BoothGame {
     this.handleEvents(this.logic.update(dt));
 
     // Vợt trượt mượt theo tay; chụp bắt thì co lại nhanh rồi giãn ra.
-    const k = 1 - Math.exp(-dt * 14);
+    const k = 1 - Math.exp(-dt * 20); // Phase 18.1: vợt bám tay nhanh hơn
     this.netSmoothX += (this.logic.netX - this.netSmoothX) * k;
     this.netSmoothY += (this.logic.netY - this.netSmoothY) * k;
     this.netSnap = Math.max(0, this.netSnap - dt * 4);
@@ -520,8 +556,35 @@ export class BoothGame {
     this.floaters = this.floaters.filter((f) => f.life > 0);
 
     this.updateHud();
+    this.updateStatus(nowMs);
     this.renderer.render(this.scene, this.camera);
   };
+
+  /** Chỉ báo camera/tay trực tiếp trên HUD — tại gian biết ngay bệnh gì. */
+  private updateStatus(nowMs: number): void {
+    const frameAge = this.lastFrameMs ? nowMs - this.lastFrameMs : Infinity;
+    const handAge = this.lastHandSeenMs ? nowMs - this.lastHandSeenMs : Infinity;
+    let text: string;
+    let color = '#ffe9a8';
+    if (frameAge > 2500 && nowMs - this.openedMs > 2500) {
+      text = this.cameraStatusText || 'Camera chưa chạy — kiểm tra quyền camera, mở nắp che camera';
+      color = '#ffb3b3';
+    } else if (handAge < 600) {
+      text = `Đã thấy tay${this.signalLabel ? ' · ' + this.signalLabel : ''}`;
+      color = '#a8ffc8';
+    } else if (frameAge < 2500) {
+      text = 'Camera đang chạy nhưng chưa thấy tay — đưa tay vào khung, cách camera 40-60cm, lòng bàn tay hướng camera';
+    } else {
+      text = this.cameraStatusText || 'Đang mở camera…';
+    }
+    if (text !== this.statusShown) {
+      this.statusShown = text;
+      this.hudStatus.textContent = text;
+      this.hudStatus.style.color = color;
+    }
+    // Khung hướng dẫn vị trí tay: hiện khi chưa thấy tay rõ.
+    this.handGuide.style.display = handAge < 600 ? 'none' : 'block';
+  }
 
   private updateHud(): void {
     const s = this.logic.state;

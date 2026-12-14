@@ -231,9 +231,10 @@ export function handSpread(hand: HandInput): number {
 export function selectUsableHands(
   hands: readonly HandInput[],
   preferHandedness: 'left' | 'right' | null = null,
+  minInFrameRatio: number = MIN_HAND_IN_FRAME_RATIO,
 ): HandInput[] {
   return hands
-    .filter((h) => h.landmarks.length >= 21 && handInFrameRatio(h) >= MIN_HAND_IN_FRAME_RATIO)
+    .filter((h) => h.landmarks.length >= 21 && handInFrameRatio(h) >= minInFrameRatio)
     .sort((a, b) => {
       // Phase 15 — tay chính dính (sticky primary): tay đã là tay chính ở
       // frame trước (theo handedness) luôn đứng trước, dù tay kia điểm cao
@@ -779,6 +780,8 @@ export class GestureRecognition {
   private flatBuf = new Float32Array(63);
   /** Phase 15 — handedness của tay chính frame trước (để selectUsableHands giữ tay chính ổn định). */
   private primaryHandedness: 'left' | 'right' | null = null;
+  /** Phase 18.1 — chế độ game gian hàng: ngưỡng nhận diện nhạy hơn demo chính. */
+  private gameMode = false;
   /**
    * Phase 16 — One-Euro áp lên con trỏ CUỐI CÙNG ở tầng engine, cho cả hai
    * backend WASM lẫn TS (WASM biên dịch sẵn không đổi được hệ số EMA nội bộ
@@ -829,6 +832,39 @@ export class GestureRecognition {
 
   updateConfig(patch: Partial<GestureClassifierConfig>): void {
     this.classifier.updateConfig(patch);
+  }
+
+  /**
+   * Phase 18.1 — chế độ game gian hàng (khách phổ thông, tay chập chờn):
+   * hạ ngưỡng MediaPipe 0.5 -> 0.38 qua setOptions, ngưỡng tin cậy cử chỉ
+   * classifier 0.6 -> 0.45, lọc tay trong khung 70% -> 45%. Tắt game thì
+   * khôi phục đúng ngưỡng demo lắp ghép chính. WASM pipeline có ngưỡng nội
+   * bộ riêng không đổi được, nhưng pointer/lọc tay vẫn được nới ở tầng này.
+   */
+  setGameMode(on: boolean): void {
+    if (this.gameMode === on) return;
+    this.gameMode = on;
+    this.classifier.updateConfig({ confidenceThreshold: on ? 0.45 : 0.6 });
+    const lm = this.landmarker as unknown as {
+      setOptions?: (o: Record<string, number>) => Promise<void> | void;
+    } | null;
+    if (lm?.setOptions) {
+      const v = on ? 0.38 : 0.5;
+      try {
+        void lm.setOptions({
+          minHandDetectionConfidence: v,
+          minHandPresenceConfidence: v,
+          minTrackingConfidence: v,
+        });
+        console.info(`[GestureRecognition] gameMode=${on} MediaPipe thresholds=${v}`);
+      } catch (error) {
+        console.warn('[GestureRecognition] setOptions lỗi, giữ ngưỡng cũ:', error);
+      }
+    }
+  }
+
+  isGameMode(): boolean {
+    return this.gameMode;
   }
 
   private setStatus(status: GestureEngineStatus, message: string): void {
@@ -900,9 +936,9 @@ export class GestureRecognition {
         // tay không được phát hiện ngay từ đầu. Chống nhận nhầm dồn về vùng
         // dwell 2 giây (đã chứng minh ở Phase 14), không dồn về ngưỡng nữa.
         // Tracking giữ 0,5 (= detection): tay đã khóa ít rớt khi rung nhẹ.
-        minHandDetectionConfidence: MEDIAPIPE_DETECTION_CONFIDENCE,
-        minHandPresenceConfidence: MEDIAPIPE_PRESENCE_CONFIDENCE,
-        minTrackingConfidence: MEDIAPIPE_TRACKING_CONFIDENCE,
+        minHandDetectionConfidence: this.gameMode ? 0.38 : MEDIAPIPE_DETECTION_CONFIDENCE,
+        minHandPresenceConfidence: this.gameMode ? 0.38 : MEDIAPIPE_PRESENCE_CONFIDENCE,
+        minTrackingConfidence: this.gameMode ? 0.38 : MEDIAPIPE_TRACKING_CONFIDENCE,
       };
       try {
         this.landmarker = await vision.HandLandmarker.createFromOptions(fileset, options);
@@ -962,18 +998,46 @@ export class GestureRecognition {
     }
     this.setStatus('camera-starting', 'Đang mở webcam — trình duyệt sẽ hỏi quyền camera…');
     const requestId = ++this.requestId;
-    const request = navigator.mediaDevices
-      .getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
-        audio: false,
-      })
-      .then((stream) => {
-        if (requestId !== this.requestId) {
-          stream.getTracks().forEach((track) => track.stop());
-          throw new Error('Đã hủy yêu cầu camera');
+    // Phase 18.1 — chọn đúng camera: ưu tiên camera tích hợp, tránh Orbbec
+    // (RGB chập chờn) / Iriun / camera ảo nếu còn lựa chọn khác; thử 720p
+    // trước, lỗi thì hạ 640x480, cuối cùng mới dùng camera mặc định.
+    const attempts: MediaStreamConstraints[] = [];
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter((d) => d.kind === 'videoinput');
+      console.info('[GestureRecognition] video devices:', cams.map((c) => c.label || c.deviceId));
+      const bad = /orbbec|iriun|virtual|obs|snap/i;
+      const good = cams.filter((c) => c.label && !bad.test(c.label));
+      const preferred =
+        good.find((c) => /integrated|built-?in|facetime|hd user|webcam/i.test(c.label)) ?? good[0];
+      if (preferred?.deviceId) {
+        attempts.push({ video: { deviceId: { exact: preferred.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        attempts.push({ video: { deviceId: { exact: preferred.deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+      }
+    } catch { /* enumerate lỗi thì dùng mặc định bên dưới */ }
+    attempts.push({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
+    attempts.push({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+    const tryAttempts = async (): Promise<MediaStream> => {
+      let lastError: unknown = null;
+      for (const constraints of attempts) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia(constraints);
+          if (requestId !== this.requestId) {
+            stream.getTracks().forEach((track) => track.stop());
+            throw new Error('Đã hủy yêu cầu camera');
+          }
+          return stream;
+        } catch (error) {
+          lastError = error;
+          const name = error instanceof Error ? error.name : '';
+          // Từ chối quyền thì thử tiếp cũng vô ích.
+          if (name === 'NotAllowedError' || name === 'PermissionDeniedError') throw error;
+          console.warn('[GestureRecognition] getUserMedia attempt lỗi, thử cấu hình tiếp:', error);
         }
-        return stream;
-      });
+      }
+      throw lastError instanceof Error ? lastError : new Error('Không mở được webcam');
+    };
+    const request = tryAttempts();
     let timeout = 0;
     try {
       this.stream = await Promise.race([
@@ -1023,9 +1087,13 @@ export class GestureRecognition {
     this.running = true;
     this.demo = false;
     this.lastVideoTime = -1;
+    const track = this.stream.getVideoTracks()[0];
+    const trackSettings = track?.getSettings();
     this.setStatus(
       'running',
-      `Webcam đang chạy · backend ${this.backend} · delegate ${this.delegate} — giơ tay vào khung hình.`,
+      `Webcam đang chạy: ${track?.label || 'camera mặc định'} ` +
+        `${trackSettings?.width ?? '?'}x${trackSettings?.height ?? '?'} · ` +
+        `backend ${this.backend} · delegate ${this.delegate} — giơ tay vào khung hình.`,
     );
     this.loopWebcam();
     return { ok: true, reason: 'Camera đang chạy.' };
@@ -1165,7 +1233,16 @@ export class GestureRecognition {
         // Phase 15 — chỉ xét tay dùng được: bỏ tay ngoài khung, lấy tay chính
     // (dính theo handedness frame trước — xem selectUsableHands) cho cử
     // chỉ 1 tay; tay thứ hai vẫn dùng cho zoom 2 tay.
-    const usable = selectUsableHands(hands, this.primaryHandedness);
+    let usable = selectUsableHands(
+      hands,
+      this.primaryHandedness,
+      this.gameMode ? 0.45 : MIN_HAND_IN_FRAME_RATIO,
+    );
+    // Phase 18.1 — game: tay mép khung bị lọc hết thì vẫn dùng tay thô tốt
+    // nhất để vợt theo được tay (không mất tay hoàn toàn).
+    if (this.gameMode && usable.length === 0 && hands.length > 0) {
+      usable = [[...hands].sort((a, b) => b.score - a.score)[0]];
+    }
     this.primaryHandedness = usable.length > 0 ? usable[0].handedness : null;
     let base: GestureFrameResult;
     if (this.wasmPipeline && usable.length > 0 && usable[0].landmarks.length >= 21) {

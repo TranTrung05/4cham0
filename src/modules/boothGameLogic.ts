@@ -41,11 +41,11 @@ export const TANK_X = 4.3;
 export const TANK_Y = 2.25;
 export const TANK_Z_MIN = -4.6;
 export const TANK_Z_MAX = 0.6;
-export const FISH_COUNT = 10;
+export const FISH_COUNT = 12;
 export const NET_Z = -0.7;
-export const CATCH_RADIUS = 1.0;
-export const CATCH_DEPTH_TOLERANCE = 1.9;
-export const CATCH_COOLDOWN_SEC = 0.35;
+export const CATCH_RADIUS = 1.7; // Phase 18.1: vợt to hơn hẳn (1.0 -> 1.7) cho khách lần đầu chơi
+export const CATCH_DEPTH_TOLERANCE = 99; // Phase 18.1: bỏ điều kiện độ sâu — cá trong vùng vợt trên màn hình là bắt được
+export const CATCH_COOLDOWN_SEC = 0.25;
 export const FISH_POINTS: Record<FishKind, number> = { normal: 1, gold: 3, big: 2 };
 
 export class BoothGameLogic {
@@ -78,7 +78,7 @@ export class BoothGameLogic {
       y: (this.rng() * 2 - 1) * TANK_Y * 0.8,
       z: TANK_Z_MIN + this.rng() * (TANK_Z_MAX - TANK_Z_MIN),
       heading: this.rng() * Math.PI * 2,
-      speed: kind === 'gold' ? 2.3 : kind === 'big' ? 0.85 : 1.45,
+      speed: kind === 'gold' ? 1.7 : kind === 'big' ? 0.7 : 1.05, // Phase 18.1: cá chậm hơn (thường 1.45->1.05, vàng 2.3->1.7)
       scale: kind === 'big' ? 1.65 : kind === 'gold' ? 0.85 : 1,
       phase: this.rng() * Math.PI * 2,
     };
@@ -102,17 +102,21 @@ export class BoothGameLogic {
 
   /** Vợt theo tọa độ chuẩn hóa 0..1 (tay/chuột): x trái->phải, y trên->dưới. */
   setNetTargetNormalized(nx: number, ny: number): void {
-    const cx = Math.max(0, Math.min(1, nx));
-    const cy = Math.max(0, Math.min(1, ny));
+    // Phase 18.1: khuếch đại chuyển động tay 1.25x quanh tâm — tay di chuyển
+    // ít mà vợt đi hết bể, không phải đưa tay ra mép khung camera.
+    const gain = 1.25;
+    const cx = Math.max(0, Math.min(1, 0.5 + (nx - 0.5) * gain));
+    const cy = Math.max(0, Math.min(1, 0.5 + (ny - 0.5) * gain));
     this.netX = (cx * 2 - 1) * TANK_X;
     this.netY = (1 - cy * 2) * TANK_Y;
   }
 
   /** Độ khó tăng dần: cuối lượt cá nhanh hơn đầu lượt 60%. */
   speedMultiplier(): number {
-    if (this.state !== 'playing') return 0.75;
+    if (this.state !== 'playing') return 0.65;
     const progress = 1 - this.timeLeftSec / BOOTH_GAME_DURATION_SEC;
-    return 1 + progress * 0.6;
+    // Phase 18.1: đầu lượt chậm (0.85x), cuối lượt mới nhanh dần tới 1.3x.
+    return 0.85 + progress * 0.45;
   }
 
   /**
@@ -128,7 +132,7 @@ export class BoothGameLogic {
     for (let i = 0; i < this.fish.length; i++) {
       const f = this.fish[i];
       const dist2d = Math.hypot(f.x - this.netX, f.y - this.netY);
-      if (dist2d <= CATCH_RADIUS && Math.abs(f.z - NET_Z) <= CATCH_DEPTH_TOLERANCE) {
+      if (dist2d <= CATCH_RADIUS) { // không xét độ sâu nữa (Phase 18.1)
         const points = FISH_POINTS[f.kind];
         this.score += points;
         this.caughtCount++;

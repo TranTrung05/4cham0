@@ -465,7 +465,27 @@ export class AppShell {
     // chuột vẫn lái được khi camera lỗi/tắt trong Cài đặt.
     this.boothGame = new BoothGame({
       onOpen: () => {
-        if (!this.gestureEngine.isRunning()) void this.toggleGestureCamera();
+        // Phase 18.1 — mở game là hành động chủ động của người dùng: bật
+        // camera trực tiếp, KHÔNG qua cổng settings.gestureEnabled của demo
+        // chính (trước đây cử chỉ tắt trong Cài đặt thì game mở mà camera
+        // không chạy, toast cảnh báo nằm sau overlay game nên không thấy).
+        this.gestureEngine.setGameMode(true);
+        if (!this.gestureEngine.isRunning() || this.gestureEngine.isDemo()) {
+          void this.gestureEngine.startCamera().then((result) => {
+            this.boothGame.setCameraStatus(
+              result.ok
+                ? 'Camera đã chạy — đưa tay vào khung để chơi'
+                : `Không mở được camera: ${result.reason}`,
+            );
+            if (!result.ok) showToast(result.reason, 'warn');
+          });
+        } else {
+          this.boothGame.setCameraStatus('Camera đã chạy — đưa tay vào khung để chơi');
+        }
+      },
+      onClose: () => {
+        // Khôi phục ngưỡng nhận diện của demo lắp ghép chính.
+        this.gestureEngine.setGameMode(false);
       },
     });
     // Phase 6 — Movement: controller di chuyển mô hình/linh kiện thật (kẹp trong
