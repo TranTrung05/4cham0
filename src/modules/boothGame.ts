@@ -55,6 +55,9 @@ interface FishMesh {
   bank: number;
   /** Tua (bạch tuộc/sứa), càng+chân (cua), cánh (cá đuối), vây chèo (rùa) — hoạt họa theo loài. */
   limbs: THREE.Object3D[];
+  /** Phase 18.6 — mắt ngố để đảo con ngươi + trợn khi giật mình. */
+  eyes: THREE.Group[];
+  startle: number;
 }
 
 
@@ -172,23 +175,152 @@ function finMesh(color: number, opacity = 0.75): THREE.Mesh {
     transparent: true, opacity, side: THREE.DoubleSide, roughness: 0.4,
   }));
 }
-/** Mắt có hồn: cầu đen + điểm sáng trắng lệch trên. */
-function makeEye(r = 0.055): THREE.Group {
+/** Phase 18.6 — mắt ngố hài hước: lòng trắng to, con ngươi lệch hướng
+ * (lé/nhìn hai hướng), điểm sáng. lookX/lookY: hướng nhìn -1..1. */
+function makeEye(r = 0.055, lookX = 0.4, lookY = 0.3): THREE.Group {
   const g = new THREE.Group();
-  const pupil = new THREE.Mesh(
+  const sclera = new THREE.Mesh(
     cachedGeo('eyeBall', () => new THREE.SphereGeometry(1, 12, 10)),
-    new THREE.MeshStandardMaterial({ color: 0x06121f, roughness: 0.15, emissive: 0x0a2a44, emissiveIntensity: 0.6 }),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.18, emissive: 0xbfd9e8, emissiveIntensity: 0.55 }),
   );
-  pupil.scale.setScalar(r);
+  sclera.scale.set(r * 1.25, r * 1.45, r * 1.25);
+  g.add(sclera);
+  const pupil = new THREE.Mesh(
+    cachedGeo('eyePupil', () => new THREE.SphereGeometry(1, 10, 8)),
+    new THREE.MeshBasicMaterial({ color: 0x0a1420 }),
+  );
+  pupil.scale.setScalar(r * 0.52);
+  pupil.position.set(r * lookX, r * lookY, r * 1.05);
+  pupil.userData.baseX = pupil.position.x;
+  pupil.userData.baseY = pupil.position.y;
   g.add(pupil);
   const spark = new THREE.Mesh(
     cachedGeo('eyeSpark', () => new THREE.SphereGeometry(1, 8, 6)),
     new THREE.MeshBasicMaterial({ color: 0xffffff }),
   );
-  spark.scale.setScalar(r * 0.38);
-  spark.position.set(r * 0.45, r * 0.55, r * 0.75);
+  spark.scale.setScalar(r * 0.3);
+  spark.position.set(r * (lookX + 0.35), r * (lookY + 0.55), r * 1.3);
   g.add(spark);
+  g.userData.pupil = pupil;
   return g;
+}
+/** Má hồng ngố hai bên mặt. */
+function addCheeks(body: THREE.Group, x: number, y: number, dz: number, r = 0.055): void {
+  for (const side of [-1, 1]) {
+    const cheek = new THREE.Mesh(
+      cachedGeo('cheek', () => new THREE.SphereGeometry(1, 10, 8)),
+      new THREE.MeshBasicMaterial({ color: 0xff8fb3, transparent: true, opacity: 0.75 }),
+    );
+    cheek.scale.set(r * 1.25, r * 0.8, r * 0.4);
+    cheek.position.set(x, y, side * dz);
+    body.add(cheek);
+  }
+}
+/** Lông mày: thanh mỏng nghiêng — angle âm = nhướng lo lắng, dương = nghiêm. */
+function addBrows(body: THREE.Group, x: number, y: number, dz: number, angle: number, color = 0x123a52): void {
+  for (const side of [-1, 1]) {
+    const brow = new THREE.Mesh(
+      cachedGeo('brow', () => new THREE.BoxGeometry(0.16, 0.028, 0.03)),
+      new THREE.MeshBasicMaterial({ color }),
+    );
+    brow.position.set(x, y, side * dz);
+    brow.rotation.z = angle;
+    brow.rotation.y = side * 0.35;
+    body.add(brow);
+  }
+}
+/** Miệng cười cung hướng +X (mặt trước). */
+function addSmile(body: THREE.Group, x: number, y: number, z: number, r = 0.09, wide = 1): void {
+  const mouth = new THREE.Mesh(
+    cachedGeo('smile', () => new THREE.TorusGeometry(1, 0.16, 6, 20, Math.PI * 0.95)),
+    new THREE.MeshBasicMaterial({ color: 0x5c1030 }),
+  );
+  mouth.scale.set(r * wide, r, r);
+  mouth.position.set(x, y, z);
+  mouth.rotation.y = Math.PI / 2;
+  mouth.rotation.x = Math.PI * 1.02;
+  body.add(mouth);
+}
+/** Hai răng thỏ hô trắng + lưỡi hồng thè — cười ngố hết đáng sợ. */
+function addBuckTeeth(body: THREE.Group, x: number, y: number, tongue = true): void {
+  for (const side of [-1, 1]) {
+    const tooth = new THREE.Mesh(
+      cachedGeo('buckTooth', () => new THREE.BoxGeometry(0.035, 0.13, 0.055)),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    tooth.position.set(x, y, side * 0.038);
+    tooth.rotation.z = side * 0.06;
+    body.add(tooth);
+  }
+  if (tongue) {
+    const t = new THREE.Mesh(
+      cachedGeo('tongue', () => new THREE.SphereGeometry(1, 10, 8)),
+      new THREE.MeshStandardMaterial({ color: 0xff7d9c, emissive: 0xff5c7a, emissiveIntensity: 0.5, roughness: 0.35 }),
+    );
+    t.scale.set(0.09, 0.035, 0.07);
+    t.position.set(x + 0.03, y - 0.09, 0);
+    t.rotation.z = -0.35;
+    body.add(t);
+  }
+}
+/** Nơ nhỏ trên đầu. */
+function addBow(body: THREE.Group, x: number, y: number, z: number, color = 0xff5c9e): void {
+  const bow = new THREE.Group();
+  for (const side of [-1, 1]) {
+    const wing = new THREE.Mesh(
+      cachedGeo('bowWing', () => new THREE.ConeGeometry(0.075, 0.16, 8)),
+      holoMat(color, 0.92),
+    );
+    wing.rotation.z = side * Math.PI / 2.3;
+    wing.position.set(0, 0, side * 0.085);
+    wing.rotation.x = side * 0.5;
+    bow.add(wing);
+  }
+  const knot = new THREE.Mesh(
+    cachedGeo('bowKnot', () => new THREE.SphereGeometry(0.045, 10, 8)),
+    holoMat(0xffe98a, 0.95),
+  );
+  bow.add(knot);
+  bow.position.set(x, y, z);
+  bow.rotation.z = 0.25;
+  body.add(bow);
+}
+/** Kính râm sang chảnh: hai tròng đen che mắt hai bên + gọng nối trên đầu. */
+function addSunglasses(body: THREE.Group, x: number, y: number, dz: number): void {
+  for (const side of [-1, 1]) {
+    const lens = new THREE.Mesh(
+      cachedGeo('lens', () => new THREE.SphereGeometry(1, 12, 10)),
+      new THREE.MeshStandardMaterial({ color: 0x101418, roughness: 0.12, metalness: 0.4, emissive: 0x222222, emissiveIntensity: 0.4 }),
+    );
+    lens.scale.set(0.1, 0.085, 0.045);
+    lens.position.set(x, y, side * dz);
+    body.add(lens);
+  }
+  const strap = new THREE.Mesh(
+    cachedGeo('strap', () => new THREE.TorusGeometry(0.24, 0.018, 6, 24, Math.PI)),
+    new THREE.MeshBasicMaterial({ color: 0x101418 }),
+  );
+  strap.position.set(x - 0.04, y + 0.03, 0);
+  strap.rotation.y = Math.PI / 2;
+  body.add(strap);
+}
+/** Mũ nhỏ xinh (cá ngựa nghiêm túc / rùa hiền). */
+function addTinyHat(body: THREE.Group, x: number, y: number, z: number, color = 0x7d5cff): void {
+  const hat = new THREE.Group();
+  const brim = new THREE.Mesh(
+    cachedGeo('hatBrim', () => new THREE.CylinderGeometry(0.16, 0.17, 0.025, 16)),
+    holoMat(color, 0.92),
+  );
+  hat.add(brim);
+  const top = new THREE.Mesh(
+    cachedGeo('hatTop', () => new THREE.CylinderGeometry(0.1, 0.115, 0.16, 14)),
+    holoMat(color, 0.92),
+  );
+  top.position.y = 0.09;
+  hat.add(top);
+  hat.position.set(x, y, z);
+  hat.rotation.z = 0.28;
+  body.add(hat);
 }
 
 export class BoothGame {
@@ -562,6 +694,7 @@ export class BoothGame {
     dorsal.rotation.z = -0.5;
     body.add(dorsal);
     const limbs: THREE.Object3D[] = [];
+    const eyes: THREE.Group[] = [];
     for (const side of [-1, 1]) {
       const fin = finMesh(color, 0.75);
       fin.scale.set(0.85, 0.8, 1);
@@ -569,20 +702,28 @@ export class BoothGame {
       fin.rotation.set(side * 0.7, side * 0.5, -0.9);
       body.add(fin);
       limbs.push(fin);
-      const eye = makeEye(0.06);
-      eye.position.set(0.42, 0.1, side * 0.15);
+      // Phase 18.6 — mắt to lệch nhau, lé nhẹ nhìn về mũi cho ngố.
+      const eye = makeEye(side > 0 ? 0.075 : 0.055, 0.55, fish.kind === 'gold' ? -0.1 : 0.35);
+      eye.position.set(0.42, 0.12, side * 0.15);
       body.add(eye);
+      eyes.push(eye);
     }
-    // Miệng nhỏ.
-    const mouth = new THREE.Mesh(
-      cachedGeo('mouth', () => new THREE.TorusGeometry(0.05, 0.012, 6, 16)),
-      new THREE.MeshBasicMaterial({ color: 0x06324a }),
-    );
-    mouth.position.set(0.64, -0.04, 0);
-    mouth.rotation.y = Math.PI / 2;
-    body.add(mouth);
+    // Phase 18.6 — biểu cảm riêng từng loại cá.
+    if (fish.kind === 'gold') {
+      addSunglasses(body, 0.44, 0.13, 0.17); // cá vàng sang chảnh
+      addSmile(body, 0.63, -0.05, 0, 0.07);
+    } else if (fish.kind === 'big') {
+      addCheeks(body, 0.4, -0.04, 0.17, 0.07);
+      addBrows(body, 0.42, 0.27, 0.15, -0.35);
+      addSmile(body, 0.63, -0.04, 0, 0.1);
+    } else {
+      addCheeks(body, 0.4, -0.03, 0.16);
+      addBrows(body, 0.42, 0.26, 0.14, -0.45);
+      addBuckTeeth(body, 0.63, -0.1);
+      if (fish.id % 3 === 0) addBow(body, 0.3, 0.34, 0);
+    }
     group.scale.setScalar(fish.scale * 1.18);
-    return { group, tail, kind: fish.kind, limbs, body, prevHeading: fish.heading, bank: 0 };
+    return { group, tail, kind: fish.kind, limbs, body, prevHeading: fish.heading, bank: 0, eyes, startle: 0 };
   }
 
   /** Phase 18.5 — sinh vật biển khối 3D hologram: bề mặt bo tròn, vật liệu
@@ -609,11 +750,14 @@ export class BoothGame {
     };
     const sphere = (r: number, w = 18, h = 13): THREE.BufferGeometry =>
       cachedGeo(`sph${r}-${w}-${h}`, () => new THREE.SphereGeometry(r, w, h));
-    const eyes = (x: number, y: number, dz: number, r = 0.05): void => {
+    const eyesList: THREE.Group[] = [];
+    const eyes = (x: number, y: number, dz: number, r = 0.05, lookX = 0.4, lookY = 0.3): void => {
       for (const side of [-1, 1]) {
-        const eye = makeEye(r);
-        eye.position.set(x, y, side * dz);
+        // Phase 18.6 — hai mắt lệch kích thước cho ngố.
+        const eye = makeEye(side > 0 ? r * 1.3 : r * 0.92, lookX, lookY);
+        eye.position.set(x, y + (side > 0 ? 0.015 : -0.01), side * dz);
         body.add(eye);
+        eyesList.push(eye);
       }
     };
 
@@ -647,7 +791,10 @@ export class BoothGame {
       dorsal.position.set(-0.25, 0.34, 0);
       dorsal.rotation.z = -0.45;
       body.add(dorsal);
-      eyes(1.02, 0.12, 0.2, 0.045);
+      eyes(1.02, 0.14, 0.2, 0.055, 0.2, 0.65);
+      addBrows(body, 1.0, 0.3, 0.19, -0.55);
+      addCheeks(body, 1.05, -0.02, 0.21, 0.06);
+      addBuckTeeth(body, 1.52, -0.2); // răng hô cười ngố, hết đáng sợ
       for (const side of [-1, 1]) {
         const fin = finMesh(0x7fb6d9, 0.8);
         fin.scale.set(1.5, 1.15, 1);
@@ -672,7 +819,10 @@ export class BoothGame {
       rim.position.y = 0.22;
       rim.scale.y = 1.22;
       body.add(rim);
-      eyes(0.34, 0.28, 0.27, 0.075);
+      eyes(0.34, 0.3, 0.27, 0.085, 0.1, 0.7);
+      addCheeks(body, 0.36, 0.08, 0.3, 0.065);
+      addSmile(body, 0.45, 0.02, 0, 0.055);
+      addBow(body, -0.08, 0.78, 0.1);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         const tentacle = new THREE.Group();
@@ -715,7 +865,10 @@ export class BoothGame {
       const rimRing = add(cachedGeo('jellyRim', () => new THREE.TorusGeometry(0.48, 0.028, 8, 40)),
         0, 0.12, 0, 1, 1, 1, holoMat(0xffc7ee, 0.9));
       rimRing.rotation.x = Math.PI / 2;
-      eyes(0.36, 0.34, 0.2, 0.04);
+      eyes(0.36, 0.36, 0.2, 0.05, 0.15, -0.55);
+      addBrows(body, 0.36, 0.48, 0.19, 0.3);
+      addCheeks(body, 0.38, 0.2, 0.24, 0.05);
+      addSmile(body, 0.46, 0.16, 0, 0.045);
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2;
         const tentacle = new THREE.Group();
@@ -757,7 +910,9 @@ export class BoothGame {
           0.16 - i * 0.09, 0.96 - i * 0.05, 0);
         spike.rotation.z = -0.4 - i * 0.22;
       }
-      eyes(0.3, 0.84, 0.12, 0.042);
+      eyes(0.3, 0.84, 0.12, 0.05, 0.65, 0.05);
+      addBrows(body, 0.3, 0.96, 0.11, 0.55); // nghiêm túc quá mức
+      addTinyHat(body, 0.12, 1.02, 0);
       const dorsal = finMesh(color, 0.75);
       dorsal.scale.set(0.95, 1.05, 1);
       dorsal.position.set(-0.24, 0.1, 0);
@@ -786,9 +941,10 @@ export class BoothGame {
         const stalk = add(cachedGeo('stalk', () => new THREE.CylinderGeometry(0.028, 0.028, 0.32, 7)),
           0.46, 0.34, side * 0.17);
         stalk.rotation.z = -0.35;
-        const eye = makeEye(0.07);
-        eye.position.set(0.56, 0.52, side * 0.17);
+        const eye = makeEye(side > 0 ? 0.085 : 0.062, side * 0.7, side > 0 ? 0.6 : -0.3);
+        eye.position.set(0.56, side > 0 ? 0.58 : 0.47, side * 0.17);
         body.add(eye);
+        eyesList.push(eye);
         const claw = new THREE.Group();
         claw.position.set(0.5, 0.02, side * 0.44);
         const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.05, 0.52, 8), mat);
@@ -826,6 +982,8 @@ export class BoothGame {
           limbs.push(leg);
         }
       }
+      addCheeks(body, 0.52, 0.05, 0.3, 0.06);
+      addSmile(body, 0.62, 0.0, 0, 0.09);
       tail.position.set(-0.6, 0, 0);
       body.add(tail);
     } else if (fish.kind === 'stingray') {
@@ -845,7 +1003,9 @@ export class BoothGame {
       }
       add(sphere(0.36, 18, 12), 0.12, 0.04, 0, 1.55, 0.42, 0.95, holoMat(color, 0.9, spotsTex()));
       add(sphere(0.3, 16, 11), 0.12, -0.06, 0, 1.4, 0.34, 0.85, holoMat(0xf4ecff, 0.65)); // bụng sáng
-      eyes(0.55, 0.16, 0.17, 0.042);
+      eyes(0.55, 0.18, 0.17, 0.052, 0.3, 0.55);
+      addCheeks(body, 0.5, 0.02, 0.26, 0.06);
+      addSmile(body, 0.66, 0.02, 0, 0.13, 1.5); // cười rộng toe toét
       tail.position.set(-0.48, 0, 0);
       const whipCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0), new THREE.Vector3(-0.6, 0.05, 0.08),
@@ -867,7 +1027,10 @@ export class BoothGame {
       shellRim.rotation.x = Math.PI / 2;
       add(sphere(0.42, 18, 12), 0, -0.14, 0, 1.2, 0.45, 0.95, holoMat(0xeaffd8, 0.75)); // bụng
       add(sphere(0.18, 16, 12), 0.7, 0.02, 0, 1.15, 0.9, 0.85, holoMat(0x7dff9a, 0.9, spotsTex())); // đầu
-      eyes(0.82, 0.1, 0.11, 0.042);
+      eyes(0.82, 0.12, 0.11, 0.05, 0.35, -0.25);
+      addCheeks(body, 0.78, -0.02, 0.14, 0.05);
+      addSmile(body, 0.9, -0.04, 0, 0.06);
+      addBow(body, 0.55, 0.42, 0.12, 0xff8fb3);
       for (const [lx, lz] of [[0.4, 0.44], [0.4, -0.44], [-0.42, 0.44], [-0.42, -0.44]] as const) {
         const flipper = new THREE.Group();
         flipper.position.set(lx, -0.14, lz);
@@ -896,7 +1059,10 @@ export class BoothGame {
       dorsal.position.set(-0.22, 0.3, 0);
       dorsal.rotation.z = -0.5;
       body.add(dorsal);
-      eyes(0.82, 0.12, 0.19, 0.045);
+      eyes(0.82, 0.14, 0.19, 0.055, 0.5, 0.4);
+      addCheeks(body, 0.8, -0.02, 0.21, 0.06);
+      addSmile(body, 1.05, -0.08, 0, 0.1, 1.3);
+      addBuckTeeth(body, 1.32, -0.16);
       for (const side of [-1, 1]) {
         const fin = finMesh(color, 0.82);
         fin.scale.set(1.15, 0.95, 1);
@@ -917,7 +1083,7 @@ export class BoothGame {
       body.add(tail);
     }
     group.scale.setScalar(fish.scale * 1.18);
-    return { group, tail, kind: fish.kind, limbs, body, prevHeading: fish.heading, bank: 0 };
+    return { group, tail, kind: fish.kind, limbs, body, prevHeading: fish.heading, bank: 0, eyes: eyesList, startle: 0 };
   }
 
 
@@ -1038,7 +1204,25 @@ export class BoothGame {
       fm.bank += (bankTarget - fm.bank) * Math.min(1, dt * 5);
       const swimFreq = 5 + fish.speed * 4.5;
       const wave = Math.sin(this.elapsed * swimFreq + fish.phase);
-      fm.body.rotation.y = upright ? 0 : wave * 0.14;
+      // Phase 18.6 — giật mình trợn mắt khi vợt tới gần (không đổi tốc độ bắt).
+      const netDist = Math.hypot(fish.x - this.netSmoothX, fish.y - this.netSmoothY);
+      const startleTarget = this.logic.state === 'playing' && netDist < CATCH_RADIUS * 1.25 ? 1 : 0;
+      fm.startle += (startleTarget - fm.startle) * Math.min(1, dt * (startleTarget > fm.startle ? 14 : 3.5));
+      fm.group.scale.setScalar(fish.scale * 1.18 * (1 + fm.startle * 0.1));
+      fm.eyes.forEach((eye, ei) => {
+        eye.scale.setScalar(1 + fm.startle * 0.55);
+        const pupil = eye.userData.pupil as THREE.Mesh | undefined;
+        if (pupil) {
+          // Con ngươi đảo loạn ngố, giật mình thì nhìn chằm chằm vào vợt.
+          pupil.position.x = (pupil.userData.baseX as number)
+            + Math.sin(this.elapsed * 2.7 + fish.phase + ei * 2.1) * 0.018 * (1 - fm.startle);
+          pupil.position.y = (pupil.userData.baseY as number)
+            + Math.cos(this.elapsed * 3.4 + fish.phase + ei * 1.7) * 0.018 * (1 - fm.startle)
+            + fm.startle * 0.02;
+        }
+      });
+      fm.body.rotation.y = upright ? Math.sin(this.elapsed * 2.1 + fish.phase) * 0.09 : wave * 0.14;
+      fm.body.rotation.z = Math.sin(this.elapsed * 3.1 + fish.phase) * 0.07 + fm.startle * Math.sin(this.elapsed * 26) * 0.05;
       fm.body.rotation.x = upright ? Math.sin(this.elapsed * 1.3 + fish.phase) * 0.05 : fm.bank * 0.7;
       fm.group.rotation.y = upright ? Math.sin(this.elapsed * 0.7 + fish.phase) * 0.35 : -fish.heading;
       fm.group.rotation.z = upright ? Math.sin(this.elapsed * 1.6 + fish.phase) * 0.08
