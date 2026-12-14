@@ -34,10 +34,12 @@
 import type { ComponentSpec, Vec3 } from '../core/types';
 
 /** Ngưỡng hút (kế thừa scene-dragon.js: `dist < 0.58`). */
-export const SNAP_DISTANCE = 0.58;
+/** Phase 19: nới ngưỡng hút 0,58 → 0,9 để lắp dễ (gần đích là tính lắp). */
+export const SNAP_DISTANCE = 0.9;
 
 /** Sai lệch góc xoay tối đa vẫn cho snap (0,7 rad ≈ 40°). */
-export const ORIENTATION_TOLERANCE_RAD = 0.7;
+/** Phase 19: nới dung sai góc 0,7 → 1,05 rad (~60°), thả gần đích tự căn hướng. */
+export const ORIENTATION_TOLERANCE_RAD = 1.05;
 
 /** Độ dài offset connector tối thiểu để hướng connector được tính là rõ ràng. */
 export const MIN_DIRECTION_LENGTH = 0.3;

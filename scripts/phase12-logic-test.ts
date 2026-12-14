@@ -106,11 +106,11 @@ async function main(): Promise<void> {
   );
 
   // ---------- 2. Magnetic Snap — lực hút trong bán kính ----------
-  const pullPos = findPosFor(0.8, 'none'); // 0,58 < 0,8 < 1,0: ngoài snap, trong vùng hút
+  const pullPos = findPosFor(1.2, 'none'); // 0,9 < 1,2 < 1,6: ngoài snap, trong vùng hút (Phase 19)
   const pullEval = evaluateMagneticDrag(dragged, pullPos, dragged.rotation, trainSpecs, allAssembled);
   check('magnetic: ngoài ngưỡng snap thì Smart Snap trả none', pullEval.evaluation.status === 'none');
   check('magnetic: trong bán kính hút thì shouldPull=true', pullEval.shouldPull === true);
-  check('magnetic: pullFactor đúng PULL_STRENGTH', pullEval.pullFactor === PULL_STRENGTH);
+  check('magnetic: pullFactor dương, mạnh dần khi gần đích (Phase 19)', pullEval.pullFactor > 0 && pullEval.pullFactor < 0.65);
   check(
     'magnetic: pullTarget là vị trí đích của chính linh kiện',
     pullEval.pullTarget !== null && dist(pullEval.pullTarget, dragged.position) === 0,
@@ -122,8 +122,8 @@ async function main(): Promise<void> {
     `trước ${dist(pullPos, dragged.position).toFixed(3)} sau ${dist(pulled, dragged.position).toFixed(3)}`,
   );
   check(
-    'magnetic: lerp đúng hệ số 0,35 (quãng còn lại = 65%)',
-    Math.abs(dist(pulled, dragged.position) - 0.8 * (1 - PULL_STRENGTH)) < 1e-9,
+    'magnetic: lerp đúng hệ số PULL_STRENGTH truyền vào (quãng còn lại = 65% của 1,2)',
+    Math.abs(dist(pulled, dragged.position) - 1.2 * (1 - PULL_STRENGTH)) < 1e-9,
   );
   check('magnetic: guide line trong vùng hút là cyan', pullEval.guideLineColor === 'cyan');
   check('magnetic: trong vùng hút thì không báo socket sai', pullEval.incompatibleNear === false);

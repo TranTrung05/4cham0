@@ -2109,7 +2109,7 @@ export class AppShell {
       this.updateModePill();
       setTool(
         'move',
-        'Chế độ Di chuyển: kéo linh kiện trong khung 3D (hoặc gizmo mũi tên) — kéo tới gần đích thì Smart Snap hút vào (ngưỡng 0,58, ghost xanh lá = khớp đúng).',
+        'Chế độ Di chuyển: kéo linh kiện trong khung 3D — lăn chuột / Shift+kéo dọc / phím Q (đẩy vào) E (kéo ra) để đổi chiều sâu, tay đưa gần/xa camera cũng đổi chiều sâu; kéo tới gần đích thì Smart Snap hút vào (ghost xanh lá = khớp đúng).',
       );
     });
     el<HTMLButtonElement>('tool-rotate').addEventListener('click', () => {

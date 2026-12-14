@@ -30,6 +30,7 @@ import type { GestureFrameResult, HandInput } from './gestureRecognition';
 import { toGestureName } from './gestureRecognition';
 import { GestureDwellTracker, type GestureDwellSnapshot, type GestureDwellState } from './gestureDwell';
 import { SwipeRotateTracker, SWIPE_GAIN } from './swipeRotate';
+import { handDepthOffset } from './dragDepth';
 
 /**
  * Tối thiểu API Viewer mà điều khiển cử chỉ cần (Viewer thật thỏa mãn —
@@ -44,7 +45,8 @@ export interface GestureViewer {
   setHoverComponent(componentId: string | null): void;
   getSelectedId(): string | null;
   beginGestureDrag(componentId: string, x: number, y: number): boolean;
-  moveGestureDrag(x: number, y: number): void;
+  /** depthOffset (Phase 19): tay gần camera → dương (ra gần), xa → âm (vào sâu). */
+  moveGestureDrag(x: number, y: number, depthOffset?: number): void;
   endGestureDrag(): void;
   orbitCamera(angleRadians: number): void;
   orbitCameraVertical(angleRadians: number): void;
@@ -113,6 +115,25 @@ export function handCenter(hand: HandInput): { x: number; y: number } {
   return { x: x / n, y: y / n };
 }
 
+/**
+ * Phase 19 — kích thước bàn tay (khoảng cách trung bình cổ tay → 4 khớp
+ * MCP, chuẩn hóa 0..1): tay đưa gần camera thì lớn hơn, đẩy xa thì nhỏ
+ * lại. Dùng làm tín hiệu chiều sâu khi đang giữ linh kiện.
+ */
+export function handSpreadOf(hand: HandInput): number {
+  const wrist = hand.landmarks[0];
+  if (!wrist) return 0;
+  let sum = 0;
+  let n = 0;
+  for (const idx of [5, 9, 13, 17]) {
+    const lm = hand.landmarks[idx];
+    if (!lm) continue;
+    sum += Math.hypot(lm.x - wrist.x, lm.y - wrist.y);
+    n++;
+  }
+  return n === 0 ? 0 : sum / n;
+}
+
 export interface SwipeHint {
   direction: 'left' | 'right';
   /** Tốc độ vuốt (NDC/giây) — dùng vẽ mũi tên + hiển thị tốc độ. */
@@ -132,6 +153,9 @@ export class GestureActionController {
   private callbacks: GestureActionCallbacks;
   private dragging = false;
   private dragKind: 'pinch' | 'fist' | null = null;
+  /** Phase 19 — kích thước tay lúc bắt đầu cầm (mốc chiều sâu 0) + depth đã làm mượt. */
+  private dragStartSpread = 0;
+  private dragDepthSmoothed = 0;
   private controlActive = false;
   private lastPointer: { x: number; y: number } | null = null;
   private lastZoomMs = 0;
@@ -159,6 +183,8 @@ export class GestureActionController {
   /** Reset khi tắt camera / đổi mô hình / tay rời khung hình (dừng lệnh đang giữ). */
   reset(): void {
     this.endDrag('Đã dừng điều khiển bằng tay.');
+    this.dragStartSpread = 0;
+    this.dragDepthSmoothed = 0;
     this.controlActive = false;
     this.lastPointer = null;
     this.lastActionLabel = '—';
@@ -339,7 +365,8 @@ export class GestureActionController {
           if (this.viewer.beginGestureDrag(id, pointer[0], pointer[1])) {
             this.dragging = true;
             this.dragKind = 'pinch';
-            actionLabel = 'Đang giữ linh kiện bằng chụm ngón — di chuyển tay để kéo, mở tay để thả';
+            this.captureDragDepthBase(hands);
+            actionLabel = 'Đang giữ linh kiện bằng chụm ngón — di chuyển tay để kéo, đưa tay gần/xa camera để đổi chiều sâu, mở tay để thả';
             this.callbacks.onRecordAction?.('Giữ linh kiện bằng cử chỉ chụm ngón');
           }
           break;
@@ -355,7 +382,8 @@ export class GestureActionController {
           if (this.viewer.beginGestureDrag(selected, pointer[0], pointer[1])) {
             this.dragging = true;
             this.dragKind = 'fist';
-            actionLabel = 'Đang giữ linh kiện bằng nắm tay — di chuyển tay để kéo, mở tay để thả';
+            this.captureDragDepthBase(hands);
+            actionLabel = 'Đang giữ linh kiện bằng nắm tay — di chuyển tay để kéo, đưa tay gần/xa camera để đổi chiều sâu, mở tay để thả';
             this.callbacks.onRecordAction?.('Giữ linh kiện bằng cử chỉ nắm tay');
           }
           break;
@@ -415,12 +443,20 @@ export class GestureActionController {
     }
 
     // Kéo vật đang giữ: con trỏ tay di chuyển → linh kiện theo tay.
+    // Phase 19 — chiều sâu theo kích thước bàn tay so với lúc cầm: đưa tay
+    // gần camera linh kiện ra gần, đẩy tay xa linh kiện vào sâu (làm mượt
+    // EMA để không rung sâu). Không đo được tay thì giữ độ sâu hiện tại.
     if (this.dragging && pointer) {
-      this.viewer.moveGestureDrag(pointer[0], pointer[1]);
+      const hand = hands.length > 0 && hands[0].landmarks.length >= 21 ? hands[0] : null;
+      if (hand && this.dragStartSpread > 0) {
+        const target = handDepthOffset(this.dragStartSpread, handSpreadOf(hand));
+        this.dragDepthSmoothed += (target - this.dragDepthSmoothed) * 0.35;
+      }
+      this.viewer.moveGestureDrag(pointer[0], pointer[1], this.dragDepthSmoothed);
       actionLabel =
         this.dragKind === 'pinch'
-          ? 'Đang kéo linh kiện bằng chụm ngón — mở tay để thả'
-          : 'Đang kéo linh kiện bằng nắm tay — mở tay để thả';
+          ? 'Đang kéo linh kiện bằng chụm ngón — đưa tay gần/xa camera để đổi chiều sâu, mở tay để thả'
+          : 'Đang kéo linh kiện bằng nắm tay — đưa tay gần/xa camera để đổi chiều sâu, mở tay để thả';
     }
 
     // Bàn tay mở, không giữ vật: di chuyển tay CHẬM → xoay camera như cũ
@@ -504,10 +540,19 @@ export class GestureActionController {
     );
   }
 
+  /** Phase 19 — ghi mốc kích thước tay khi bắt đầu cầm (chiều sâu = 0). */
+  private captureDragDepthBase(hands: readonly HandInput[]): void {
+    const hand = hands.length > 0 && hands[0].landmarks.length >= 21 ? hands[0] : null;
+    this.dragStartSpread = hand ? handSpreadOf(hand) : 0;
+    this.dragDepthSmoothed = 0;
+  }
+
   private endDrag(statusText: string): void {
     if (!this.dragging) return;
     this.dragging = false;
     this.dragKind = null;
+    this.dragStartSpread = 0;
+    this.dragDepthSmoothed = 0;
     this.viewer.endGestureDrag();
     if (statusText) this.callbacks.onStatus(statusText);
   }

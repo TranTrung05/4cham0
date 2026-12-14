@@ -53,11 +53,18 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { applyHologramHighlight, applySnapHighlight, edgeOpacityScale, HOLO_CYAN } from '../core/hologram';
 import type { BuiltModel, ComponentTransform, ModelId, ToolMode, Vec3, ViewPreset } from '../core/types';
 import { clampToBounds, MODEL_MOVE_BOUNDS } from '../modules/modelMovement';
+import {
+  clampDepthOffset,
+  keyDepthDelta,
+  shiftDragDepthDelta,
+  wheelDepthDelta,
+} from '../modules/dragDepth';
 import type { SnapEvaluation } from '../modules/smartSnap';
 import { findConnectorPartners } from '../modules/smartSnap';
 import {
   evaluateMagneticDrag,
   magneticPull,
+  releaseSnapEvaluation,
   snapPulseScale,
   SNAP_PULSE_DURATION_MS,
   type MagneticDragEvaluation,
@@ -137,6 +144,16 @@ interface DragState {
    */
   target: THREE.Vector3 | null;
   bounds: { min: THREE.Vector3; max: THREE.Vector3 };
+  /**
+   * Phase 19 — độ lệch chiều sâu dọc trục camera so với mặt phẳng cầm
+   * (dương: ra gần người xem, âm: vào sâu). Mặt phẳng kéo cố định không
+   * đổi được chiều sâu nên đích lệch z không lắp được; wheel/Shift/phím
+   * Q-E/tay gần-xa camera đều chỉnh trường này (xem dragDepth.ts).
+   */
+  depthOffset: number;
+  /** NDC của lần di chuyển gần nhất — wheel/phím áp lại tại đúng điểm này. */
+  lastNx: number;
+  lastNy: number;
 }
 
 /** Tween camera (vị trí + tâm nhìn) hoặc xoay mô hình — Phase 6, chạy qua vòng lặp animate. */
@@ -330,6 +347,10 @@ export class Viewer {
     this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.addEventListener('pointercancel', this.handlePointerUp);
     this.renderer.domElement.addEventListener('dblclick', this.handleDoubleClick);
+    // Phase 19 — wheel khi đang kéo = chiều sâu (không kéo thì OrbitControls
+    // zoom như thường); phím Q/E/PageUp/PageDown = chiều sâu khi kéo/chọn.
+    this.renderer.domElement.addEventListener('wheel', this.handleWheel, { passive: false });
+    window.addEventListener('keydown', this.handleDepthKeyDown);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -795,10 +816,79 @@ export class Viewer {
     return true;
   }
 
-  /** Di chuyển linh kiện đang kéo bằng cử chỉ theo vị trí tay (chuẩn hóa 0..1). */
-  moveGestureDrag(x: number, y: number): void {
+  /**
+   * Di chuyển linh kiện đang kéo bằng cử chỉ theo vị trí tay (chuẩn hóa
+   * 0..1). depthOffset (Phase 19, tùy chọn): tay đưa gần camera → dương
+   * (linh kiện ra gần), đẩy tay xa → âm (vào sâu); xem handDepthOffset.
+   */
+  moveGestureDrag(x: number, y: number, depthOffset?: number): void {
     if (!this.dragState?.gesture || !this.dragState.dragging) return;
+    if (depthOffset !== undefined) {
+      this.dragState.depthOffset = clampDepthOffset(depthOffset);
+    }
     this.applyDragMove(this.dragState, x * 2 - 1, -(y * 2 - 1), 0, 0);
+  }
+
+  /**
+   * Phase 19 — chỉnh chiều sâu của linh kiện đang kéo (wheel/Shift/phím
+   * Q-E): cộng delta vào depthOffset rồi áp lại tại điểm con trỏ gần nhất
+   * để linh kiện dịch ngay dọc trục camera + đánh giá snap/magnetic lại.
+   * Trả về true khi có linh kiện đang kéo nhận lệnh.
+   */
+  adjustDragDepth(delta: number): boolean {
+    const state = this.dragState;
+    if (!state?.dragging || delta === 0) return false;
+    if (!state.gesture && this.toolMode !== 'MOVE') return false;
+    state.depthOffset = clampDepthOffset(state.depthOffset + delta);
+    this.applyDragMove(state, state.lastNx, state.lastNy, 0, 0);
+    return true;
+  }
+
+  /** Độ lệch chiều sâu hiện tại của lần kéo (0 khi không kéo) — cho HUD/test. */
+  getDragDepthOffset(): number {
+    return this.dragState?.dragging ? this.dragState.depthOffset : 0;
+  }
+
+  /**
+   * Phase 19 — phím Q/E khi KHÔNG kéo nhưng có linh kiện đang chọn ở chế
+   * độ Di chuyển: đẩy/kéo linh kiện dọc trục camera từng bước, đánh giá
+   * snap + hút magnetic như thả tay (đủ gần đích thì lắp luôn qua
+   * onDragEnd). Trả về true khi đã xử lý.
+   */
+  nudgeSelectedDepth(delta: number): boolean {
+    if (!this.currentModel || !this.selectedId || this.dragState?.dragging) return false;
+    if (this.toolMode !== 'MOVE' || delta === 0) return false;
+    const comp = this.currentModel.components.find((c) => c.spec.id === this.selectedId);
+    if (!comp) return false;
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    this.events.onDragStart?.(comp.spec.id);
+    this.showGhost(comp.spec.id);
+    this.showSocketMarkers(comp.spec.id);
+    comp.group.position.addScaledVector(forward, -delta);
+    let evaluation = this.evaluateCurrentDrag(comp.spec.id, comp.group);
+    const mag = this.computeMagnetic(comp.spec.id);
+    if (mag?.shouldPull && mag.pullTarget) {
+      const pulled = magneticPull(
+        [comp.group.position.x, comp.group.position.y, comp.group.position.z],
+        mag.pullTarget,
+        mag.pullFactor,
+      );
+      comp.group.position.set(pulled[0], pulled[1], pulled[2]);
+      evaluation = this.evaluateCurrentDrag(comp.spec.id, comp.group);
+    }
+    this.updateMagneticVisuals(comp.spec.id, evaluation);
+    this.events.onTransformChanged?.(comp.spec.id);
+    // Phase 19 — đẩy phím vào vùng hút cũng tự lắp như thả tay.
+    evaluation = this.computeReleaseEvaluation(comp.spec.id) ?? evaluation;
+    if (evaluation?.status === 'snap') {
+      this.clearGhost();
+      this.clearMagneticVisuals();
+      this.flashSnapPulse(comp.spec.id);
+      this.restoreHighlight(comp.spec.id);
+      this.events.onDragEnd?.(comp.spec.id, evaluation);
+    }
+    return true;
   }
 
   /** Thả linh kiện đang kéo bằng cử chỉ (đánh giá snap như thả chuột). */
@@ -1031,6 +1121,8 @@ export class Viewer {
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('pointercancel', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('dblclick', this.handleDoubleClick);
+    this.renderer.domElement.removeEventListener('wheel', this.handleWheel);
+    window.removeEventListener('keydown', this.handleDepthKeyDown);
     this.gizmo.dispose();
     if (this.currentModel) this.disposeModel(this.currentModel);
     this.controls.dispose();
@@ -1039,6 +1131,43 @@ export class Viewer {
     this.composer.dispose();
     this.renderer.dispose();
   }
+
+  /**
+   * Phase 19 — lăn chuột trong lúc đang kéo linh kiện (chế độ Di chuyển
+   * hoặc kéo bằng cử chỉ): đổi chiều sâu thay vì zoom camera. Không kéo
+   * thì không chặn — OrbitControls zoom như thường.
+   */
+  private handleWheel = (event: WheelEvent): void => {
+    if (!this.dragState?.dragging) return;
+    if (!this.dragState.gesture && this.toolMode !== 'MOVE') return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.adjustDragDepth(wheelDepthDelta(event.deltaY, event.deltaMode));
+  };
+
+  /**
+   * Phase 19 — phím chiều sâu Q (đẩy vào) / E (kéo ra) / PageDown /
+   * PageUp: đang kéo thì chỉnh depthOffset; không kéo mà có linh kiện
+   * đang chọn ở chế độ Di chuyển thì đẩy/kéo linh kiện từng bước.
+   * Không bắt phím khi đang gõ trong ô nhập.
+   */
+  private handleDepthKeyDown = (event: KeyboardEvent): void => {
+    const delta = keyDepthDelta(event.code) || keyDepthDelta(event.key);
+    if (delta === 0) return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    if (this.adjustDragDepth(delta) || this.nudgeSelectedDepth(delta)) {
+      event.preventDefault();
+    }
+  };
 
   /**
    * Nhấn chuột: ghi nhận điểm bắt đầu — click (thả ra không di chuyển) thì chọn,
@@ -1115,6 +1244,15 @@ export class Viewer {
     const { nx, ny } = this.pointerEventToNdc(event);
     const dxPx = event.clientX - state.lastX;
     const dyPx = event.clientY - state.lastY;
+    // Phase 19 — Shift + kéo dọc = chiều sâu (xuống: đẩy vào sâu, lên: kéo
+    // ra gần); giữ nguyên vị trí ngang/dọc trên màn hình trong lúc chỉnh sâu.
+    if (event.shiftKey && this.toolMode === 'MOVE') {
+      state.depthOffset = clampDepthOffset(state.depthOffset + shiftDragDepthDelta(dyPx));
+      this.applyDragMove(state, state.lastNx, state.lastNy, 0, 0);
+      state.lastX = event.clientX;
+      state.lastY = event.clientY;
+      return;
+    }
     this.applyDragMove(state, nx, ny, dxPx, dyPx);
     state.lastX = event.clientX;
     state.lastY = event.clientY;
@@ -1186,6 +1324,9 @@ export class Viewer {
       lastEvaluation: null,
       gesture,
       target: null,
+      depthOffset: 0,
+      lastNx: nx,
+      lastNy: ny,
       bounds: {
         min: new THREE.Vector3(box.min.x / scale - 1, -1, box.min.z / scale - 1),
         max: new THREE.Vector3(box.max.x / scale + 1, 4, box.max.z / scale + 1),
@@ -1216,6 +1357,8 @@ export class Viewer {
    */
   private applyDragMove(state: DragState, nx: number, ny: number, dxPx: number, dyPx: number): void {
     if (!this.currentModel) return;
+    state.lastNx = nx;
+    state.lastNy = ny;
     const comp = this.currentModel.components.find((c) => c.spec.id === state.componentId);
     if (!comp) return;
     const mode = state.gesture ? 'MOVE' : this.toolMode;
@@ -1231,6 +1374,12 @@ export class Viewer {
       const point = this.rayToPlaneAtNdc(nx, ny, state.plane);
       if (point) {
         const next = point.sub(state.grabOffset);
+        // Phase 19 — dịch dọc trục camera theo depthOffset: plane.normal là
+        // hướng nhìn (vào cảnh) nên offset dương (ra gần) trừ theo normal.
+        // Nhờ vậy linh kiện tới được đích lệch chiều sâu, snap/hút 3D ăn.
+        if (state.depthOffset !== 0) {
+          next.addScaledVector(state.plane.normal, -state.depthOffset);
+        }
         const clamped = new THREE.Vector3(
           THREE.MathUtils.clamp(next.x, state.bounds.min.x, state.bounds.max.x),
           THREE.MathUtils.clamp(next.y, state.bounds.min.y, state.bounds.max.y),
@@ -1298,9 +1447,10 @@ export class Viewer {
   private endDrag(state: DragState): void {
     // Phase 16 — đánh giá cuối theo vị trí thật lúc thả (nội suy có thể chưa
     // chạm đích tay; snap quyết định theo nơi linh kiện đang đứng).
-    if (state.gesture && this.currentModel) {
-      const comp = this.currentModel.components.find((c) => c.spec.id === state.componentId);
-      if (comp) state.lastEvaluation = this.evaluateCurrentDrag(state.componentId, comp.group);
+    // Phase 19 — thả trong vùng hút là tự lắp (releaseSnapEvaluation).
+    if (this.currentModel) {
+      const release = this.computeReleaseEvaluation(state.componentId);
+      if (release) state.lastEvaluation = release;
     }
     this.dragState = null;
     this.controls.enabled = true;
@@ -1454,7 +1604,7 @@ export class Viewer {
       mat.color.setHex(0xf59e0b);
     } else if (evaluation.status === 'wrong-target') mat.color.setHex(0xfb7185);
     else mat.color.setHex(HOLO_CYAN);
-    mat.opacity = evaluation.status === 'none' ? 0.18 : 0.55;
+    mat.opacity = evaluation.status === 'none' ? 0.4 : 0.85;
   }
 
   private clearGhost(): void {
@@ -1484,6 +1634,28 @@ export class Viewer {
       this.currentModel.components.filter((c) => c.assembled).map((c) => c.spec.id),
     );
     return evaluateMagneticDrag(
+      comp.spec,
+      [comp.group.position.x, comp.group.position.y, comp.group.position.z],
+      [comp.group.rotation.x, comp.group.rotation.y, comp.group.rotation.z],
+      allSpecs,
+      assembledIds,
+    );
+  }
+
+  /**
+   * Phase 19 — đánh giá lúc thả: trong vùng hút (PULL_RADIUS) của đích của
+   * chính linh kiện thì tính là snap để tự hút nốt vị trí + căn hướng,
+   * người dùng không phải chỉnh chính xác tới ngưỡng snap.
+   */
+  private computeReleaseEvaluation(componentId: string): SnapEvaluation | null {
+    if (!this.currentModel) return null;
+    const comp = this.currentModel.components.find((c) => c.spec.id === componentId);
+    if (!comp) return null;
+    const allSpecs = this.currentModel.components.map((c) => c.spec);
+    const assembledIds = new Set(
+      this.currentModel.components.filter((c) => c.assembled).map((c) => c.spec.id),
+    );
+    return releaseSnapEvaluation(
       comp.spec,
       [comp.group.position.x, comp.group.position.y, comp.group.position.z],
       [comp.group.rotation.x, comp.group.rotation.y, comp.group.rotation.z],
@@ -1744,6 +1916,13 @@ export class Viewer {
     this.tickHandlers.forEach((handler) => handler(dt));
     this.updateGestureDrag(dt);
     this.updateSnapPulse(dt);
+    // Phase 19 — ghost đích nhấp nháy nhẹ khi đang kéo để mắt bắt đúng chỗ
+    // cần đưa linh kiện tới (độ mờ dao động quanh mức updateGhost đặt).
+    if (this.ghost) {
+      const mat = this.ghost.material as THREE.MeshBasicMaterial;
+      const base = mat.color.getHex() === 0x22c55e ? 0.85 : 0.55;
+      mat.opacity = base + Math.sin(performance.now() / 180) * 0.18;
+    }
     this.updateTweens(dt);
     this.updateScan(dt);
     this.updateRun(dt);

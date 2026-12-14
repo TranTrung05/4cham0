@@ -20,13 +20,28 @@
  * linh kiện (không bao giờ hút về đích của linh kiện khác).
  */
 import type { ComponentSpec, Vec3 } from '../core/types';
-import { distance3, evaluateSnap, findConnectorPartners, type SnapEvaluation } from './smartSnap';
+import { distance3, evaluateSnap, findConnectorPartners, getPrerequisites, type SnapEvaluation } from './smartSnap';
 
 /** Bán kính hút từ từ: trong khoảng này linh kiện bị kéo mượt về đích. */
-export const PULL_RADIUS = 1.0;
+/** Phase 19: nới bán kính hút 1,0 → 1,6; thả tay trong vùng này là tự lắp. */
+export const PULL_RADIUS = 1.6;
 
 /** Hệ số lerp mỗi bước kéo (0,35 = kéo về 35% quãng đường còn lại mỗi bước). */
 export const PULL_STRENGTH = 0.35;
+
+/** Lực hút ở rìa vùng hút (xa đích) và khi đã rất gần đích. */
+export const PULL_STRENGTH_FAR = 0.2;
+export const PULL_STRENGTH_NEAR = 0.65;
+
+/**
+ * Hệ số lerp theo khoảng cách: càng gần đích hút càng mạnh (0,2 ở rìa
+ * PULL_RADIUS → 0,65 tại đích) để linh kiện tự trượt nốt vào vị trí.
+ */
+export function pullStrengthForDistance(distance: number): number {
+  if (!(distance >= 0) || distance >= PULL_RADIUS) return 0;
+  const t = 1 - distance / PULL_RADIUS;
+  return PULL_STRENGTH_FAR + (PULL_STRENGTH_NEAR - PULL_STRENGTH_FAR) * t;
+}
 
 /** Thời lượng xung xác nhận sau khi snap thành công (ms). */
 export const SNAP_PULSE_DURATION_MS = 450;
@@ -139,7 +154,7 @@ export function evaluateMagneticDrag(
   const incompatibleNear = evaluation.status === 'wrong-target';
   const shouldPull =
     !incompatibleNear && evaluation.distance < PULL_RADIUS && evaluation.distance > 0;
-  const pullFactor = shouldPull ? PULL_STRENGTH : 0;
+  const pullFactor = shouldPull ? pullStrengthForDistance(evaluation.distance) : 0;
   const pullTarget = shouldPull ? evaluation.targetPosition : null;
   let guideLineColor: MagneticDragEvaluation['guideLineColor'] = null;
   if (nearestSocket) {
@@ -148,4 +163,32 @@ export function evaluateMagneticDrag(
     else if (shouldPull) guideLineColor = 'cyan';
   }
   return { evaluation, sockets, nearestSocket, shouldPull, pullFactor, pullTarget, incompatibleNear, guideLineColor };
+}
+
+/**
+ * Phase 19 — thả tay trong vùng hút là tự lắp: chưa 'snap' nhưng đang
+ * trong PULL_RADIUS của đích của chính linh kiện (không sai đích, đủ đối
+ * tác lắp trước) thì nâng thành 'snap' để attachToTarget tự hút nốt vị
+ * trí + căn hướng về đích. Sai thứ tự/đích của linh kiện khác thì giữ
+ * nguyên đánh giá gốc.
+ */
+export function releaseSnapEvaluation(
+  dragged: ComponentSpec,
+  draggedPosition: Vec3,
+  draggedRotation: Vec3,
+  allSpecs: ComponentSpec[],
+  assembledIds: Set<string>,
+): SnapEvaluation {
+  const mag = evaluateMagneticDrag(dragged, draggedPosition, draggedRotation, allSpecs, assembledIds);
+  const evaluation = mag.evaluation;
+  if (evaluation.status === 'snap') return evaluation;
+  if (!mag.shouldPull || evaluation.status === 'wrong-target') return evaluation;
+  const missing = getPrerequisites(dragged, allSpecs).filter((p) => !assembledIds.has(p.id));
+  if (missing.length > 0) return evaluation;
+  return {
+    ...evaluation,
+    status: 'snap',
+    missingPrerequisites: [],
+    reason: `Lắp đúng: “${dragged.displayName}” tự hút vào vị trí đích.`,
+  };
 }

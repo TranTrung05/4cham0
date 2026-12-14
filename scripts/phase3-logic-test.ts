@@ -49,7 +49,7 @@ function assembledAll(specs: ComponentSpec[]): Set<string> {
 
 function main(): void {
   // 1. Ngưỡng hút kế thừa scene-dragon.js.
-  check('SNAP_DISTANCE = 0.58 (kế thừa scene-dragon.js)', SNAP_DISTANCE === 0.58);
+  check('SNAP_DISTANCE = 0.9 (Phase 19 nới để lắp dễ)', SNAP_DISTANCE === 0.9);
 
   // 2. Mọi linh kiện đều có assemblyOrder (quy tắc thứ tự mã hóa trong registry).
   for (const def of MODEL_DEFINITIONS) {
