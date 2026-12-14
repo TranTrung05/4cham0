@@ -13,6 +13,7 @@ import {
   NET_Z,
   CATCH_RADIUS,
   TANK_Y,
+  FISH_NAMES_VI,
   type BoothFish,
   type BoothGameEvent,
   type FishKind,
@@ -33,6 +34,11 @@ const FISH_COLORS: Record<FishKind, number> = {
   normal: 0x00e5ff,
   gold: 0xffd34d,
   big: 0xff6ad5,
+  lion: 0xffa726,
+  bird: 0x4dd0ff,
+  turtle: 0x4dff88,
+  butterfly: 0xc77dff,
+  dolphin: 0x38b6ff,
 };
 const NORMAL_PALETTE = [0x00e5ff, 0x4dff88, 0xff8a5c, 0x7d9bff, 0x00ffcc, 0xff5c7a];
 
@@ -40,6 +46,8 @@ interface FishMesh {
   group: THREE.Group;
   tail: THREE.Group;
   kind: FishKind;
+  /** Cánh (chim/bướm), chân (sư tử), vây chèo (rùa) — hoạt họa theo loài. */
+  limbs: THREE.Object3D[];
 }
 
 export class BoothGame {
@@ -93,25 +101,25 @@ export class BoothGame {
     this.launchBtn.title = 'Bắt cá trong bể hologram — phím G';
     this.launchBtn.style.cssText =
       'position:fixed;right:16px;bottom:16px;z-index:900;padding:10px 16px;border-radius:999px;' +
-      'border:1px solid rgba(0,229,255,.7);background:rgba(2,24,38,.88);color:#c8fbff;' +
+      'border:1px solid rgba(0,229,255,.7);background:rgba(0,0,0,.88);color:#c8fbff;' +
       'font:600 14px "Be Vietnam Pro",sans-serif;cursor:pointer;box-shadow:0 0 18px rgba(0,180,252,.45)';
     this.launchBtn.addEventListener('click', () => this.open());
     document.body.appendChild(this.launchBtn);
 
     this.overlay = document.createElement('div');
     this.overlay.style.cssText =
-      'position:fixed;inset:0;z-index:1000;background:#010a14;display:none;overflow:hidden;' +
+      'position:fixed;inset:0;z-index:1000;background:#000000;display:none;overflow:hidden;' +
       'font-family:"Be Vietnam Pro",sans-serif;color:#e8fbff;user-select:none;cursor:none';
     const btn =
       'padding:8px 14px;border-radius:999px;border:1px solid rgba(0,229,255,.7);' +
-      'background:rgba(2,24,38,.85);color:#c8fbff;cursor:pointer';
+      'background:rgba(0,0,0,.85);color:#c8fbff;cursor:pointer';
     this.overlay.innerHTML = `
       <div data-hud="score" style="position:absolute;top:18px;left:24px;font-size:36px;font-weight:700;text-shadow:0 0 14px #00b4fc"></div>
       <div data-hud="time" style="position:absolute;top:18px;right:24px;font-size:36px;font-weight:700;text-shadow:0 0 14px #00b4fc"></div>
       <div data-hud="center" style="position:absolute;left:0;right:0;top:12%;text-align:center;font-size:44px;font-weight:700;line-height:1.35;text-shadow:0 0 22px #008dfc;padding:0 24px"></div>
       <div data-hud="hint" style="position:absolute;left:0;right:0;bottom:28px;text-align:center;font-size:21px;opacity:.95;text-shadow:0 0 10px #000"></div>
-      <div data-hud="status" style="position:absolute;top:74px;left:50%;transform:translateX(-50%);font-size:19px;font-weight:600;padding:7px 18px;border-radius:999px;background:rgba(2,24,38,.82);border:1px solid rgba(255,211,77,.8);color:#ffe9a8;text-shadow:0 0 8px #000;white-space:nowrap"></div>
-      <div data-hud="guide" style="position:absolute;left:27%;right:27%;top:24%;bottom:24%;border:3px dashed rgba(0,229,255,.75);border-radius:28px;pointer-events:none;display:none">
+      <div data-hud="status" style="position:absolute;top:74px;left:50%;transform:translateX(-50%);font-size:19px;font-weight:600;padding:7px 18px;border-radius:999px;background:rgba(0,0,0,.82);border:1px solid rgba(255,211,77,.8);color:#ffe9a8;text-shadow:0 0 8px #000;white-space:nowrap"></div>
+      <div data-hud="guide" style="position:absolute;left:6%;right:6%;top:10%;bottom:10%;border:3px dashed rgba(0,229,255,.75);border-radius:28px;pointer-events:none;display:none">
         <div style="position:absolute;left:0;right:0;bottom:-42px;text-align:center;font-size:20px;font-weight:600;color:#c8fbff;text-shadow:0 0 10px #000">Đưa tay vào khung này, cách camera 40-60cm</div>
       </div>
       <div data-hud="debug" style="position:absolute;bottom:16px;left:16px;font-size:14px;opacity:.75;text-shadow:0 0 8px #000;pointer-events:none"></div>
@@ -264,46 +272,28 @@ export class BoothGame {
   private ensureRenderer(): void {
     if (this.renderer) return;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setClearColor(0x010a14, 1);
+    this.renderer.setClearColor(0x000000, 1); // Phase 18.3: den tuyet doi cho hop phan xa/kim tu thap hologram
     this.renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
     this.overlay.insertBefore(this.renderer.domElement, this.overlay.firstChild);
     this.buildScene();
   }
 
   private buildScene(): void {
-    this.scene.fog = new THREE.Fog(0x02182e, 9, 26);
-    this.camera.position.set(0, 0.2, 8.2);
-    this.camera.lookAt(0, 0, -2);
+    this.scene.fog = new THREE.Fog(0x000000, 10, 26); // suong den: vat xa mo dan vao den, khong lo nen xanh
+    this.camera.position.set(0, 0.2, 10.6); // Phase 18.3: camera lui xa cho be mo rong, van thay toan canh
+    this.camera.lookAt(0, 0, -2.6);
 
-    // Mặt nước + tia sáng nhẹ từ trên xuống.
-    const surface = new THREE.Mesh(
-      new THREE.PlaneGeometry(16, 7),
-      new THREE.MeshBasicMaterial({ color: 0x0a4d7a, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+    // Phase 18.3 — nền đen tuyệt đối: không mặt nước/tia sáng/sàn xanh,
+    // chỉ vật phát sáng hiện lơ lửng trong hộp phản xạ. Một vòng sáng mờ
+    // ở đáy làm "mặt đất" cho sư tử đi, san hô/rong giữ dạng phát sáng.
+    const groundRing = new THREE.Mesh(
+      new THREE.TorusGeometry(6.6, 0.035, 8, 80),
+      new THREE.MeshBasicMaterial({ color: 0x1de9b6, transparent: true, opacity: 0.5 }),
     );
-    surface.rotation.x = Math.PI / 2;
-    surface.position.set(0, TANK_Y + 0.55, -2);
-    this.scene.add(surface);
-    for (let i = 0; i < 5; i++) {
-      const ray = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.7 + Math.random(), 7),
-        new THREE.MeshBasicMaterial({
-          color: 0x3fc9ff, transparent: true, opacity: 0.05,
-          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-        }),
-      );
-      ray.position.set(-4 + i * 2 + Math.random(), 0.4, -3.4);
-      ray.rotation.z = 0.32;
-      this.scene.add(ray);
-    }
-
-    // Đáy bể: cát tối + san hô/rong phát sáng.
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(16, 8),
-      new THREE.MeshBasicMaterial({ color: 0x06283d }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -TANK_Y - 0.55, -2);
-    this.scene.add(floor);
+    groundRing.rotation.x = Math.PI / 2;
+    groundRing.position.set(0, -TANK_Y - 0.05, -2.6);
+    groundRing.scale.set(1, 0.55, 1);
+    this.scene.add(groundRing);
     const coralColors = [0xff6ad5, 0xff8a5c, 0x4dff88, 0xffd34d, 0x00ffcc];
     for (let i = 0; i < 26; i++) {
       const isCoral = i % 2 === 0;
@@ -316,9 +306,9 @@ export class BoothGame {
         }),
       );
       mesh.position.set(
-        (Math.random() * 2 - 1) * 5.2,
+        (Math.random() * 2 - 1) * 7.4,
         -TANK_Y - 0.55 + h / 2,
-        -4.6 + Math.random() * 4.6,
+        -7.4 + Math.random() * 7.6,
       );
       this.scene.add(mesh);
       if (!isCoral) this.seaweed.push(mesh);
@@ -328,9 +318,9 @@ export class BoothGame {
     const bubbleCount = 220;
     const pos = new Float32Array(bubbleCount * 3);
     for (let i = 0; i < bubbleCount; i++) {
-      pos[i * 3] = (Math.random() * 2 - 1) * 5.4;
+      pos[i * 3] = (Math.random() * 2 - 1) * 7.6;
       pos[i * 3 + 1] = (Math.random() * 2 - 1) * (TANK_Y + 0.4);
-      pos[i * 3 + 2] = -4.8 + Math.random() * 5.6;
+      pos[i * 3 + 2] = -7.8 + Math.random() * 9.2;
     }
     const bubbleGeo = new THREE.BufferGeometry();
     bubbleGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -411,8 +401,169 @@ export class BoothGame {
       eye.position.set(0.38, 0.1, side * 0.16);
       group.add(eye);
     }
-    group.scale.setScalar(fish.scale);
-    return { group, tail, kind: fish.kind };
+    group.scale.setScalar(fish.scale * 1.18);
+    return { group, tail, kind: fish.kind, limbs: [] };
+  }
+
+
+  /** Phase 18.3 — dựng sinh vật đa dạng hệ sinh thái, wireframe phát sáng. */
+  private makeCreature(fish: BoothFish): FishMesh {
+    if (fish.kind === 'normal' || fish.kind === 'gold' || fish.kind === 'big') {
+      return this.makeFish(fish);
+    }
+    const color = FISH_COLORS[fish.kind];
+    const wire = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.95 });
+    const glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.2 });
+    const solid = (c: number) => new THREE.MeshBasicMaterial({ color: c });
+    const group = new THREE.Group();
+    const tail = new THREE.Group();
+    const limbs: THREE.Object3D[] = [];
+    const add = (geo: THREE.BufferGeometry, x: number, y: number, z: number,
+      sx = 1, sy = 1, sz = 1, mat: THREE.Material = wire): THREE.Mesh => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      group.add(m);
+      return m;
+    };
+
+    if (fish.kind === 'lion') {
+      // Thân ngang + đầu + bờm xù (khối đa diện lớn quanh đầu) + mõm + tai.
+      add(new THREE.SphereGeometry(0.42, 12, 9), 0, 0.12, 0, 1.6, 0.95, 0.8);
+      add(new THREE.SphereGeometry(0.42, 12, 9), 0, 0.12, 0, 1.6, 0.95, 0.8, glow);
+      const mane = add(new THREE.IcosahedronGeometry(0.46, 1), 0.72, 0.34, 0);
+      mane.material = new THREE.MeshBasicMaterial({ color: 0xff7043, wireframe: true, transparent: true, opacity: 0.95 });
+      add(new THREE.SphereGeometry(0.27, 12, 9), 0.78, 0.34, 0);
+      add(new THREE.BoxGeometry(0.26, 0.18, 0.24), 1.04, 0.24, 0); // mõm
+      for (const side of [-1, 1]) {
+        add(new THREE.ConeGeometry(0.09, 0.18, 5), 0.66, 0.62, side * 0.2); // tai
+        const eye = add(new THREE.SphereGeometry(0.045, 8, 8), 0.98, 0.42, side * 0.13, 1, 1, 1, solid(0xffffff));
+        void eye;
+      }
+      // 4 chân trụ, hoạt họa chạy nước kiệu.
+      for (const [lx, lz] of [[0.42, 0.22], [0.42, -0.22], [-0.45, 0.22], [-0.45, -0.22]] as const) {
+        const leg = new THREE.Group();
+        leg.position.set(lx, -0.05, lz);
+        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.62, 7), wire);
+        shin.position.y = -0.31;
+        leg.add(shin);
+        group.add(leg);
+        limbs.push(leg);
+      }
+      // Đuôi cong lên + chùm lông đầu đuôi.
+      tail.position.set(-0.66, 0.3, 0);
+      const tailRod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.75, 6), wire);
+      tailRod.position.set(-0.2, 0.22, 0);
+      tailRod.rotation.z = 0.9;
+      tail.add(tailRod);
+      const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.3, 6),
+        new THREE.MeshBasicMaterial({ color: 0xff7043, wireframe: true }));
+      tuft.position.set(-0.48, 0.52, 0);
+      tail.add(tuft);
+      group.add(tail);
+    } else if (fish.kind === 'bird') {
+      add(new THREE.SphereGeometry(0.3, 12, 9), 0, 0, 0, 1.5, 0.9, 0.8); // thân
+      add(new THREE.SphereGeometry(0.3, 12, 9), 0, 0, 0, 1.5, 0.9, 0.8, glow);
+      add(new THREE.SphereGeometry(0.19, 10, 8), 0.48, 0.16, 0); // đầu
+      const beak = add(new THREE.ConeGeometry(0.09, 0.34, 6), 0.74, 0.13, 0,
+        1, 1, 1, solid(0xffd34d));
+      beak.rotation.z = -Math.PI / 2;
+      for (const side of [-1, 1]) {
+        add(new THREE.SphereGeometry(0.04, 8, 8), 0.56, 0.24, side * 0.12, 1, 1, 1, solid(0xffffff));
+        // Cánh vỗ: mặt phẳng tam giác-ish gắn khớp vai.
+        const wing = new THREE.Group();
+        wing.position.set(-0.02, 0.14, side * 0.18);
+        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.15, 4), wire);
+        blade.scale.set(1, 1, 0.14);
+        blade.rotation.x = side * Math.PI / 2;
+        blade.position.z = side * 0.55;
+        wing.add(blade);
+        group.add(wing);
+        limbs.push(wing);
+      }
+      tail.position.set(-0.44, 0.02, 0);
+      const fan = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.55, 4), wire);
+      fan.scale.set(1, 1, 0.16);
+      fan.rotation.z = Math.PI / 2;
+      fan.position.x = -0.26;
+      tail.add(fan);
+      group.add(tail);
+    } else if (fish.kind === 'turtle') {
+      // Mai rùa bán cầu + đầu + 4 vây chèo.
+      const shell = add(new THREE.SphereGeometry(0.46, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+        0, -0.05, 0, 1.25, 0.85, 1);
+      void shell;
+      add(new THREE.SphereGeometry(0.46, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+        0, -0.05, 0, 1.25, 0.85, 1, glow);
+      add(new THREE.SphereGeometry(0.17, 10, 8), 0.66, 0.02, 0); // đầu
+      for (const side of [-1, 1]) {
+        add(new THREE.SphereGeometry(0.04, 8, 8), 0.76, 0.1, side * 0.1, 1, 1, 1, solid(0xffffff));
+      }
+      for (const [lx, lz] of [[0.38, 0.42], [0.38, -0.42], [-0.4, 0.42], [-0.4, -0.42]] as const) {
+        const flipper = new THREE.Group();
+        flipper.position.set(lx, -0.12, lz);
+        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.55, 4), wire);
+        blade.scale.set(1, 1, 0.25);
+        blade.rotation.x = (lz > 0 ? 1 : -1) * Math.PI / 2;
+        blade.position.z = (lz > 0 ? 1 : -1) * 0.24;
+        flipper.add(blade);
+        group.add(flipper);
+        limbs.push(flipper);
+      }
+      tail.position.set(-0.58, -0.05, 0);
+      group.add(tail);
+    } else if (fish.kind === 'butterfly') {
+      // Thân mảnh + 4 cánh tròn vỗ nhanh + râu.
+      const body = add(new THREE.CylinderGeometry(0.06, 0.045, 0.72, 8), 0, 0, 0);
+      body.rotation.z = Math.PI / 2;
+      add(new THREE.SphereGeometry(0.11, 10, 8), 0.42, 0.04, 0); // đầu
+      for (const side of [-1, 1]) {
+        const ant = add(new THREE.CylinderGeometry(0.012, 0.012, 0.4, 4), 0.55, 0.22, side * 0.09);
+        ant.rotation.z = -0.7;
+        ant.rotation.x = side * 0.45;
+        for (const [wx, wr] of [[0.14, 0.42], [-0.24, 0.32]] as const) {
+          const wing = new THREE.Group();
+          wing.position.set(wx, 0.05, side * 0.05);
+          const blade = new THREE.Mesh(
+            new THREE.CircleGeometry(wr, 18),
+            new THREE.MeshBasicMaterial({
+              color: side > 0 ? 0xff6ad5 : 0xc77dff, wireframe: true,
+              transparent: true, opacity: 0.95, side: THREE.DoubleSide,
+            }),
+          );
+          blade.rotation.x = -Math.PI / 2;
+          blade.position.z = side * wr * 0.95;
+          wing.add(blade);
+          group.add(wing);
+          limbs.push(wing);
+        }
+      }
+      tail.position.set(-0.4, 0, 0);
+      group.add(tail);
+    } else {
+      // Cá heo: thân dài, mõm nhọn, vây lưng, đuôi ngang nhảy vòng cung.
+      add(new THREE.SphereGeometry(0.34, 14, 10), 0, 0, 0, 2.1, 0.85, 0.65);
+      add(new THREE.SphereGeometry(0.34, 14, 10), 0, 0, 0, 2.1, 0.85, 0.65, glow);
+      const beak = add(new THREE.ConeGeometry(0.11, 0.5, 8), 0.86, -0.05, 0);
+      beak.rotation.z = -Math.PI / 2;
+      const dorsal = add(new THREE.ConeGeometry(0.15, 0.4, 4), -0.08, 0.36, 0, 1.3, 1, 0.2);
+      dorsal.rotation.z = 0.35;
+      for (const side of [-1, 1]) {
+        add(new THREE.SphereGeometry(0.045, 8, 8), 0.58, 0.1, side * 0.17, 1, 1, 1, solid(0xffffff));
+        const fin = add(new THREE.ConeGeometry(0.12, 0.44, 4), 0.22, -0.24, side * 0.26, 1, 1, 0.2);
+        fin.rotation.x = side * 1.0;
+        limbs.push(fin);
+      }
+      tail.position.set(-0.68, 0, 0);
+      const fluke = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.55, 4), wire);
+      fluke.scale.set(1, 0.18, 1); // đuôi ngang khác cá thường
+      fluke.rotation.z = Math.PI / 2;
+      fluke.position.x = -0.26;
+      tail.add(fluke);
+      group.add(tail);
+    }
+    group.scale.setScalar(fish.scale * 1.18);
+    return { group, tail, kind: fish.kind, limbs };
   }
 
   private burst(x: number, y: number, z: number, color: number): void {
@@ -472,8 +623,8 @@ export class BoothGame {
     for (const ev of events) {
       if (ev.type === 'caught' && ev.x !== undefined && ev.y !== undefined) {
         this.burst(ev.x, ev.y, ev.z ?? NET_Z, ev.kind ? FISH_COLORS[ev.kind] : 0x00e5ff);
-        this.floater(`+${ev.points ?? 1}`, ev.x, ev.y);
-        this.pop(ev.kind === 'gold' ? 1180 : 760, 0.14);
+        this.floater(`+${ev.points ?? 1} ${ev.kind ? FISH_NAMES_VI[ev.kind] : ''}`, ev.x, ev.y);
+        this.pop(700 + (ev.points ?? 1) * 130, 0.14);
       } else if (ev.type === 'finished') {
         this.burst(0, 0.6, NET_Z, 0xffd34d);
         this.pop(784, 0.16);
@@ -511,14 +662,30 @@ export class BoothGame {
       let fm = this.fishMeshes.get(fish.id);
       if (!fm || fm.kind !== fish.kind) {
         if (fm) this.scene.remove(fm.group);
-        fm = this.makeFish(fish);
+        fm = this.makeCreature(fish);
         this.fishMeshes.set(fish.id, fm);
         this.scene.add(fm.group);
       }
-      fm.group.position.set(fish.x, fish.y + Math.sin(this.elapsed * 2.2 + fish.phase) * 0.06, fish.z);
+      const bob = fish.kind === 'lion' ? Math.abs(Math.sin(this.elapsed * 6 + fish.phase)) * 0.05
+        : Math.sin(this.elapsed * 2.2 + fish.phase) * 0.06;
+      fm.group.position.set(fish.x, fish.y + bob, fish.z);
       fm.group.rotation.y = -fish.heading;
-      fm.group.rotation.z = Math.sin(fish.heading) * 0.25;
+      fm.group.rotation.z = fish.kind === 'lion' ? 0
+        : fish.kind === 'dolphin' ? Math.cos(this.elapsed * 1.7 + fish.phase) * 0.55
+        : Math.sin(fish.heading) * 0.25;
       fm.tail.rotation.y = Math.sin(this.elapsed * (fish.kind === 'gold' ? 14 : 9) + fish.phase) * 0.65;
+      // Hoạt họa chi theo loài: cánh vỗ, chân chạy, vây chèo.
+      fm.limbs.forEach((limb, i) => {
+        if (fish.kind === 'bird') {
+          limb.rotation.x = Math.sin(this.elapsed * 10 + fish.phase) * 0.75 * (i === 0 ? 1 : -1);
+        } else if (fish.kind === 'butterfly') {
+          limb.rotation.x = Math.sin(this.elapsed * 18 + fish.phase) * 0.95 * (i % 2 === 0 ? 1 : -1);
+        } else if (fish.kind === 'lion') {
+          limb.rotation.z = Math.sin(this.elapsed * 7 + fish.phase + (i % 2 === 0 ? 0 : Math.PI)) * 0.55;
+        } else if (fish.kind === 'turtle') {
+          limb.rotation.y = Math.sin(this.elapsed * 3.5 + fish.phase + (i % 2 === 0 ? 0 : Math.PI)) * 0.5;
+        }
+      });
     }
     for (const [id, fm] of this.fishMeshes) {
       if (!alive.has(id)) {
@@ -599,11 +766,11 @@ export class BoothGame {
     this.hudTime.textContent = s === 'playing' ? `${Math.ceil(this.logic.timeLeftSec)} giây` : '';
     if (s === 'attract') {
       this.hudCenter.innerHTML =
-        'Bắt cá trong bể hologram<br><span style="font-size:27px">Giơ tay lên để bắt cá — chụm ngón để chụp!</span>';
-      this.hudHint.textContent = 'Cá thường 1 điểm · Cá lớn 2 điểm · Cá vàng 3 điểm · Hoặc dùng chuột';
+        'Bắt sinh vật hologram<br><span style="font-size:27px">Giơ tay lên để bắt — chụm ngón để chụp!</span>';
+      this.hudHint.textContent = 'Cá 1 · Rùa/Bướm 2 · Chim/Cá heo/Cá vàng 3 · Sư tử 5 điểm · Hoặc dùng chuột';
     } else if (s === 'playing') {
       this.hudCenter.textContent = '';
-      this.hudHint.textContent = 'Đưa vòng vợt tới cá rồi chụm ngón để chụp bắt!';
+      this.hudHint.textContent = 'Đưa vòng vợt tới sinh vật rồi chụm ngón để chụp bắt!';
     } else {
       this.hudCenter.innerHTML =
         `${this.logic.title()}<br><span style="font-size:32px">Điểm của bạn: ${this.logic.score} · Bắt được ${this.logic.caughtCount} con cá</span>`;

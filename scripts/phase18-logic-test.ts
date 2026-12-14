@@ -18,6 +18,8 @@ import {
   FISH_COUNT,
   NET_Z,
   FISH_POINTS,
+  FISH_NAMES_VI,
+  CATCH_RADIUS,
 } from '../src/modules/boothGameLogic';
 import {
   extrapolatePointer,
@@ -43,8 +45,20 @@ function main(): void {
   check('bể luôn có đủ cá', game.fish.length === FISH_COUNT);
   check('điểm theo loại cá: thường 1, lớn 2, vàng 3',
     FISH_POINTS.normal === 1 && FISH_POINTS.big === 2 && FISH_POINTS.gold === 3);
+  // Phase 18.3 — hệ sinh thái đa dạng + vùng bắt rộng hơn.
+  check('điểm loài mới: rùa/bướm 2, chim/cá heo 3, sư tử 5',
+    FISH_POINTS.turtle === 2 && FISH_POINTS.butterfly === 2 &&
+    FISH_POINTS.bird === 3 && FISH_POINTS.dolphin === 3 && FISH_POINTS.lion === 5);
+  check('tên loài tiếng Việt để hiện khi bắt trúng',
+    FISH_NAMES_VI.lion === 'Sư tử' && FISH_NAMES_VI.bird === 'Chim' &&
+    FISH_NAMES_VI.turtle === 'Rùa' && FISH_NAMES_VI.butterfly === 'Bướm' &&
+    FISH_NAMES_VI.dolphin === 'Cá heo');
+  check('đàn mở màn đủ hệ sinh thái: sư tử, chim, rùa, bướm, cá heo, cá vàng',
+    (['lion', 'bird', 'turtle', 'butterfly', 'dolphin', 'gold'] as const)
+      .every((k) => game.fish.some((f) => f.kind === k)));
+  check('bán kính vùng bắt mở rộng 2.3', CATCH_RADIUS === 2.3);
 
-  // Vợt theo tọa độ tay chuẩn hóa (khuếch đại 1.25x quanh tâm, Phase 18.1).
+  // Vợt theo tọa độ tay chuẩn hóa (khuếch đại 1.55x quanh tâm, Phase 18.3).
   game.setNetTargetNormalized(0, 0);
   check('tay góc trên-trái -> vợt trái-trên', game.netX === -TANK_X && game.netY === TANK_Y);
   game.setNetTargetNormalized(1, 1);
@@ -52,7 +66,11 @@ function main(): void {
   game.setNetTargetNormalized(0.5, 0.5);
   check('tay giữa khung -> vợt giữa bể', game.netX === 0 && game.netY === 0);
   game.setNetTargetNormalized(0.7, 0.5);
-  check('khuếch đại tay 1.25x: tay 0.7 -> vợt 0.75 bể', Math.abs(game.netX - TANK_X * 0.5) < 1e-9);
+  check('khuếch đại tay 1.55x: tay 0.7 -> vợt 0.81 bể', Math.abs(game.netX - TANK_X * 0.62) < 1e-9);
+  game.setNetTargetNormalized(0.83, 0.5);
+  check('tay chưa tới mép khung (0.83) vợt đã chạm biên bể', game.netX === TANK_X);
+  check('bể mở rộng: ngang 6.2, dọc 3.1, sâu -7.5..1.0',
+    TANK_X === 6.2 && TANK_Y === 3.1 && TANK_Z_MIN === -7.5 && TANK_Z_MAX === 1.0);
 
   // Cá bơi lâu vẫn trong thể tích bể (kể cả độ sâu).
   for (let i = 0; i < 60 * 30; i++) game.update(1 / 60);
@@ -84,13 +102,22 @@ function main(): void {
   for (const f of game3.fish) { f.x = 0; f.y = 0; f.z = TANK_Z_MIN; }
   game3.setNetTargetNormalized(0.5, 0.5);
   check('cá ở sâu xa vẫn bắt được (không xét độ sâu)', game3.catchNow().length >= 1);
-  // Bán kính vợt lớn: cá lệch tâm 1.5 đơn vị vẫn trong vợt 1.7.
+  // Phase 18.3: vùng bắt rộng 2.3 — cá lệch tâm 2.0 vẫn ăn.
   const game3b = new BoothGameLogic(() => 0.5);
   game3b.start();
   for (const f of game3b.fish) { f.x = 99; f.y = 99; f.z = NET_Z; }
-  game3b.fish[0].x = 1.5; game3b.fish[0].y = 0;
+  game3b.fish[0].x = 2.0; game3b.fish[0].y = 0;
   game3b.setNetTargetNormalized(0.5, 0.5);
-  check('cá lệch tâm 1.5 vẫn trong bán kính vợt 1.7', game3b.catchNow().length === 1);
+  check('cá lệch tâm 2.0 vẫn trong bán kính vợt 2.3', game3b.catchNow().length === 1);
+  // Bắt sư tử được 5 điểm.
+  const gameLion = new BoothGameLogic(() => 0.5);
+  gameLion.start();
+  for (const f of gameLion.fish) { f.x = 99; f.y = 99; f.z = NET_Z; }
+  const lion = gameLion.fish.find((f) => f.kind === 'lion')!;
+  lion.x = 0; lion.y = 0;
+  gameLion.setNetTargetNormalized(0.5, 0.5);
+  const lionCaught = gameLion.catchNow();
+  check('bắt sư tử cộng 5 điểm', lionCaught.length === 1 && lionCaught[0].points === 5 && gameLion.score === 5);
   // Cooldown ngắn: sau 0.3s chụp lại được (giữ chụm tự chụp lặp).
   for (let i = 0; i < 18; i++) game3b.update(1 / 60);
   game3b.fish[0].x = 0; game3b.fish[0].y = 0;

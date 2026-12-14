@@ -9,7 +9,7 @@
  * -> tự reset. Không cá trừ điểm, thân thiện khán giả gian hàng.
  */
 export type BoothGameState = 'attract' | 'playing' | 'finished';
-export type FishKind = 'normal' | 'gold' | 'big';
+export type FishKind = 'normal' | 'gold' | 'big' | 'lion' | 'bird' | 'turtle' | 'butterfly' | 'dolphin';
 
 export interface BoothFish {
   id: number;
@@ -37,16 +37,38 @@ export interface BoothGameEvent {
 
 export const BOOTH_GAME_DURATION_SEC = 10;
 export const BOOTH_FINISHED_HOLD_SEC = 3.5;
-export const TANK_X = 4.3;
-export const TANK_Y = 2.25;
-export const TANK_Z_MIN = -4.6;
-export const TANK_Z_MAX = 0.6;
+// Phase 18.3 — mở rộng không gian bể (ngang 4.3->6.2, dọc 2.25->3.1,
+// sâu -4.6..0.6 -> -7.5..1.0): sinh vật di chuyển xa hơn, gần-xa rõ hơn.
+export const TANK_X = 6.2;
+export const TANK_Y = 3.1;
+export const TANK_Z_MIN = -7.5;
+export const TANK_Z_MAX = 1.0;
 export const FISH_COUNT = 12;
 export const NET_Z = -0.7;
-export const CATCH_RADIUS = 1.7; // Phase 18.1: vợt to hơn hẳn (1.0 -> 1.7) cho khách lần đầu chơi
+export const CATCH_RADIUS = 2.3; // Phase 18.3: mở rộng vùng bắt (1.7 -> 2.3) theo yêu cầu owner — chụm gần là ăn
 export const CATCH_DEPTH_TOLERANCE = 99; // Phase 18.1: bỏ điều kiện độ sâu — cá trong vùng vợt trên màn hình là bắt được
 export const CATCH_COOLDOWN_SEC = 0.25;
-export const FISH_POINTS: Record<FishKind, number> = { normal: 1, gold: 3, big: 2 };
+export const FISH_POINTS: Record<FishKind, number> = {
+  normal: 1, gold: 3, big: 2, turtle: 2, butterfly: 2, bird: 3, dolphin: 3, lion: 5,
+};
+/** Tên tiếng Việt hiện khi bắt trúng (vd "+5 Sư tử"). */
+export const FISH_NAMES_VI: Record<FishKind, string> = {
+  normal: 'Cá', gold: 'Cá vàng', big: 'Cá lớn', turtle: 'Rùa',
+  butterfly: 'Bướm', bird: 'Chim', dolphin: 'Cá heo', lion: 'Sư tử',
+};
+const KIND_SPEED: Record<FishKind, number> = {
+  normal: 1.05, gold: 1.7, big: 0.7, turtle: 0.45,
+  butterfly: 0.85, bird: 1.25, dolphin: 1.35, lion: 0.55,
+};
+const KIND_SCALE: Record<FishKind, number> = {
+  normal: 1, gold: 0.85, big: 1.65, turtle: 1.2,
+  butterfly: 0.7, bird: 0.9, dolphin: 1.3, lion: 1.5,
+};
+/** Đàn mở màn cố định: đủ hệ sinh thái ngay từ màn hình chờ hút khách. */
+const INITIAL_KINDS: FishKind[] = [
+  'lion', 'bird', 'turtle', 'butterfly', 'dolphin', 'gold', 'big',
+  'normal', 'normal', 'normal', 'normal', 'normal',
+];
 
 export class BoothGameLogic {
   state: BoothGameState = 'attract';
@@ -65,21 +87,32 @@ export class BoothGameLogic {
 
   constructor(rng: () => number = Math.random) {
     this.rng = rng;
-    for (let i = 0; i < FISH_COUNT; i++) this.fish.push(this.spawnFish());
+    for (let i = 0; i < FISH_COUNT; i++) {
+      this.fish.push(this.spawnFish(INITIAL_KINDS[i % INITIAL_KINDS.length]));
+    }
   }
 
-  private spawnFish(): BoothFish {
+  private spawnFish(forced?: FishKind): BoothFish {
     const roll = this.rng();
-    const kind: FishKind = roll < 0.14 ? 'gold' : roll < 0.3 ? 'big' : 'normal';
+    const kind: FishKind = forced ?? (
+      roll < 0.06 ? 'lion' : roll < 0.16 ? 'bird' : roll < 0.26 ? 'turtle'
+      : roll < 0.36 ? 'butterfly' : roll < 0.44 ? 'dolphin'
+      : roll < 0.54 ? 'gold' : roll < 0.66 ? 'big' : 'normal'
+    );
+    // Vùng sống theo loài: sư tử đi ở đáy, chim/bướm ở trên cao, còn lại bơi khắp bể.
+    const y = kind === 'lion' ? -TANK_Y + 0.95
+      : kind === 'bird' ? TANK_Y - 0.55
+      : kind === 'butterfly' ? TANK_Y * (0.25 + this.rng() * 0.55)
+      : (this.rng() * 2 - 1) * TANK_Y * 0.8;
     return {
       id: this.nextFishId++,
       kind,
       x: (this.rng() * 2 - 1) * TANK_X * 0.85,
-      y: (this.rng() * 2 - 1) * TANK_Y * 0.8,
+      y,
       z: TANK_Z_MIN + this.rng() * (TANK_Z_MAX - TANK_Z_MIN),
       heading: this.rng() * Math.PI * 2,
-      speed: kind === 'gold' ? 1.7 : kind === 'big' ? 0.7 : 1.05, // Phase 18.1: cá chậm hơn (thường 1.45->1.05, vàng 2.3->1.7)
-      scale: kind === 'big' ? 1.65 : kind === 'gold' ? 0.85 : 1,
+      speed: KIND_SPEED[kind],
+      scale: KIND_SCALE[kind],
       phase: this.rng() * Math.PI * 2,
     };
   }
@@ -102,9 +135,10 @@ export class BoothGameLogic {
 
   /** Vợt theo tọa độ chuẩn hóa 0..1 (tay/chuột): x trái->phải, y trên->dưới. */
   setNetTargetNormalized(nx: number, ny: number): void {
-    // Phase 18.1: khuếch đại chuyển động tay 1.25x quanh tâm — tay di chuyển
-    // ít mà vợt đi hết bể, không phải đưa tay ra mép khung camera.
-    const gain = 1.25;
+    // Phase 18.3: khuếch đại tay 1.55x quanh tâm (trước 1.25x) — tay chỉ cần
+    // di chuyển trong vùng giữa khung camera (~19%-81%) là vợt phủ hết bể
+    // mở rộng, tay mép khung vẫn điều khiển được mọi góc bể.
+    const gain = 1.55;
     const cx = Math.max(0, Math.min(1, 0.5 + (nx - 0.5) * gain));
     const cy = Math.max(0, Math.min(1, 0.5 + (ny - 0.5) * gain));
     this.netX = (cx * 2 - 1) * TANK_X;
@@ -168,14 +202,32 @@ export class BoothGameLogic {
 
     const mult = this.speedMultiplier();
     for (const f of this.fish) {
-      // Quỹ đạo cong: hướng bơi uốn lượn theo sin, tránh biên bể bằng cách quay đầu.
-      f.heading += Math.sin(this.elapsedSec * 0.9 + f.phase) * 0.55 * dt;
-      const vx = Math.cos(f.heading) * f.speed * mult;
-      const vy = Math.sin(f.heading) * f.speed * 0.45 * mult;
+      // Quỹ đạo cong: hướng uốn lượn theo sin, tránh biên bể bằng cách quay đầu.
+      // Phase 18.3 — chuyển động đặc trưng từng loài trong không gian 3D.
+      const turnRate = f.kind === 'butterfly' ? 1.6 : f.kind === 'bird' ? 0.9 : 0.55;
+      f.heading += Math.sin(this.elapsedSec * 0.9 + f.phase) * turnRate * dt;
+      let vx = Math.cos(f.heading) * f.speed * mult;
+      let vy = Math.sin(f.heading) * f.speed * 0.45 * mult;
+      if (f.kind === 'lion') {
+        // Sư tử đi/chạy chậm ngang đáy bể, không bay lên.
+        vx = Math.sign(Math.cos(f.heading) || 1) * f.speed * mult;
+        vy = 0;
+        f.y = -TANK_Y + 0.95;
+      } else if (f.kind === 'bird') {
+        vy = Math.sin(this.elapsedSec * 1.8 + f.phase) * 0.55 * mult; // bay vòng trên cao, nhấp nhô
+      } else if (f.kind === 'butterfly') {
+        vy = Math.sin(this.elapsedSec * 3.2 + f.phase) * 0.8 * mult; // lượn flutter nhanh
+      } else if (f.kind === 'dolphin') {
+        vy = Math.cos(this.elapsedSec * 1.7 + f.phase) * 1.25 * mult; // nhảy vòng cung
+      } else if (f.kind === 'turtle') {
+        vy *= 0.5; // rùa bơi chậm, ít đổi độ cao
+      }
       const vz = Math.sin(this.elapsedSec * 0.5 + f.phase * 1.7) * 0.35 * mult;
       f.x += vx * dt;
       f.y += vy * dt;
       f.z += vz * dt;
+      if (f.kind === 'bird') f.y = Math.max(TANK_Y - 1.1, Math.min(TANK_Y - 0.25, f.y));
+      if (f.kind === 'butterfly') f.y = Math.max(-0.4, Math.min(TANK_Y - 0.2, f.y));
       if (f.x > TANK_X) { f.x = TANK_X; f.heading = Math.PI - f.heading; }
       if (f.x < -TANK_X) { f.x = -TANK_X; f.heading = Math.PI - f.heading; }
       if (f.y > TANK_Y) { f.y = TANK_Y; f.heading = -f.heading; }
