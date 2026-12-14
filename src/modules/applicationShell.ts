@@ -487,6 +487,12 @@ export class AppShell {
         // Khôi phục ngưỡng nhận diện của demo lắp ghép chính.
         this.gestureEngine.setGameMode(false);
       },
+      // Phase 18.2 — HUD debug độ trễ tay trong game.
+      getDebugText: () => {
+        const st = this.gestureEngine.getDetectStats();
+        if (!st.fps) return '';
+        return `Tay: detect ${st.detectMs}ms · ${st.fps}fps · camera ${st.width}x${st.height} · ${this.gestureEngine.getDelegate()}`;
+      },
     });
     // Phase 6 — Movement: controller di chuyển mô hình/linh kiện thật (kẹp trong
     // giới hạn, phân biệt camera/mô hình/linh kiện); giọng nói move_model/

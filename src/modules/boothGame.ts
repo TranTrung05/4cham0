@@ -22,6 +22,8 @@ import type { GestureFrameResult } from './gestureRecognition';
 export interface BoothGameOptions {
   /** Gọi khi mở game để shell bật camera nếu chưa chạy (khách giơ tay là chơi). */
   onOpen?: () => void;
+  /** Phase 18.2 — dòng debug độ trễ tay (ms detect + FPS + độ phân giải). */
+  getDebugText?: () => string;
   /** Gọi khi đóng game để shell khôi phục ngưỡng nhận diện của demo chính. */
   onClose?: () => void;
 }
@@ -54,6 +56,7 @@ export class BoothGame {
   private hudCenter: HTMLDivElement;
   private hudHint: HTMLDivElement;
   private hudStatus: HTMLDivElement;
+  private hudDebug: HTMLDivElement;
   private handGuide: HTMLDivElement;
 
   private renderer: THREE.WebGLRenderer | null = null;
@@ -111,6 +114,7 @@ export class BoothGame {
       <div data-hud="guide" style="position:absolute;left:27%;right:27%;top:24%;bottom:24%;border:3px dashed rgba(0,229,255,.75);border-radius:28px;pointer-events:none;display:none">
         <div style="position:absolute;left:0;right:0;bottom:-42px;text-align:center;font-size:20px;font-weight:600;color:#c8fbff;text-shadow:0 0 10px #000">Đưa tay vào khung này, cách camera 40-60cm</div>
       </div>
+      <div data-hud="debug" style="position:absolute;bottom:16px;left:16px;font-size:14px;opacity:.75;text-shadow:0 0 8px #000;pointer-events:none"></div>
       <div style="position:absolute;bottom:16px;right:16px;display:flex;gap:8px">
         <button type="button" data-act="mirror" style="${btn}">Lật gương (M)</button>
         <button type="button" data-act="sound" style="${btn}">Âm thanh: bật</button>
@@ -123,6 +127,7 @@ export class BoothGame {
     this.hudHint = this.overlay.querySelector('[data-hud="hint"]') as HTMLDivElement;
     this.hudStatus = this.overlay.querySelector('[data-hud="status"]') as HTMLDivElement;
     this.handGuide = this.overlay.querySelector('[data-hud="guide"]') as HTMLDivElement;
+    this.hudDebug = this.overlay.querySelector('[data-hud="debug"]') as HTMLDivElement;
     this.overlay.querySelector('[data-act="close"]')?.addEventListener('click', () => this.close());
     this.overlay.querySelector('[data-act="mirror"]')?.addEventListener('click', () => this.toggleMirror());
     const soundBtn = this.overlay.querySelector('[data-act="sound"]') as HTMLButtonElement | null;
@@ -486,7 +491,7 @@ export class BoothGame {
     this.handleEvents(this.logic.update(dt));
 
     // Vợt trượt mượt theo tay; chụp bắt thì co lại nhanh rồi giãn ra.
-    const k = 1 - Math.exp(-dt * 20); // Phase 18.1: vợt bám tay nhanh hơn
+    const k = 1 - Math.exp(-dt * 45); // Phase 18.2: vợt gần như bám thẳng tay (pointer đã lọc nhanh ở engine), bỏ lớp lerp gây trễ
     this.netSmoothX += (this.logic.netX - this.netSmoothX) * k;
     this.netSmoothY += (this.logic.netY - this.netSmoothY) * k;
     this.netSnap = Math.max(0, this.netSnap - dt * 4);
@@ -584,6 +589,8 @@ export class BoothGame {
     }
     // Khung hướng dẫn vị trí tay: hiện khi chưa thấy tay rõ.
     this.handGuide.style.display = handAge < 600 ? 'none' : 'block';
+    const dbg = this.opts.getDebugText?.() ?? '';
+    if (dbg !== this.hudDebug.textContent) this.hudDebug.textContent = dbg;
   }
 
   private updateHud(): void {
@@ -609,7 +616,7 @@ export class BoothGame {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25)); // Phase 18.2: giảm tải GPU tranh với suy luận tay
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }

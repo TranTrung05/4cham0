@@ -758,6 +758,41 @@ interface WasmCoreModule {
 const DETECT_INTERVAL_MS = 16; // Phase 16: ~60 FPS tối đa (detectForVideo đồng bộ nên rAF tự giới hạn theo tốc độ thật của máy; máy yếu vẫn chạy mức nó chịu được, không dồn frame). Trước đây 33 ms (~30 FPS) làm con trỏ/kéo linh kiện giật theo nhịp detect.
 const CAMERA_TIMEOUT_MS = 15000;
 
+/**
+ * Phase 18.2 — cấu hình giảm trễ riêng cho game gian hàng (Trung test:
+ * "chuột siêu mượt, tay siêu lag"). Nghẽn không nằm ở render mà ở pipeline
+ * tay: camera 720p + numHands=2 làm suy luận nặng, pointer bị làm mượt
+ * chồng 3 lớp (EMA 0,72 trong classifier/WASM -> One-Euro -> lerp vợt).
+ * Game chỉ cần 1 tay, 640x480, pointer thô từ landmark + One-Euro nhanh +
+ * dự đoán vị trí để bù trễ suy luận. Đóng game khôi phục cấu hình demo chính.
+ */
+export const GAME_NUM_HANDS = 1;
+export const GAME_CAMERA_WIDTH = 640;
+export const GAME_CAMERA_HEIGHT = 480;
+export const GAME_POINTER_MIN_CUTOFF_HZ = 4.0; // demo chính 1,5 Hz
+export const GAME_POINTER_BETA = 14.0; // demo chính 4,0 — bám tay nhanh, vợt to nên rung nhẹ không sao
+export const GAME_POINTER_PREDICT_SEC = 0.05; // dự đoán trước 50 ms bù trễ suy luận
+export const GAME_POINTER_MAX_PREDICT_OFFSET = 0.07; // kẹp dự đoán, không vọt quá tay thật
+
+/** Dự đoán vị trí pointer theo vận tốc (ngoại suy tuyến tính, kẹp độ lệch). */
+export function extrapolatePointer(
+  cur: readonly [number, number, number],
+  prev: readonly [number, number, number] | null,
+  dtSec: number,
+  predictSec: number = GAME_POINTER_PREDICT_SEC,
+  maxOffset: number = GAME_POINTER_MAX_PREDICT_OFFSET,
+): [number, number, number] {
+  if (!prev || !(dtSec > 0) || dtSec > 0.25) return [cur[0], cur[1], cur[2]];
+  const out: [number, number, number] = [cur[0], cur[1], cur[2]];
+  for (let i = 0; i < 2; i++) {
+    const vel = (cur[i] - prev[i]) / dtSec;
+    let off = vel * predictSec;
+    off = Math.max(-maxOffset, Math.min(maxOffset, off));
+    out[i] = Math.max(0, Math.min(1, cur[i] + off));
+  }
+  return out;
+}
+
 export class GestureRecognition {
   private callbacks: GestureEngineCallbacks;
   private video: HTMLVideoElement | null = null;
@@ -788,6 +823,18 @@ export class GestureRecognition {
    * của nó; lọc thích ứng ở đây mới là chỗ quyết định độ mượt cảm nhận).
    */
   private pointerFilter = new PointerOneEuroFilter();
+  /** Phase 18.2 — lọc pointer nhanh riêng game + trạng thái dự đoán vị trí. */
+  private gamePointerFilter = new PointerOneEuroFilter({
+    minCutoffHz: GAME_POINTER_MIN_CUTOFF_HZ,
+    beta: GAME_POINTER_BETA,
+    derivativeCutoffHz: 2.0,
+  });
+  private gamePrevPointer: [number, number, number] | null = null;
+  private gamePrevPointerT = 0;
+  /** Phase 18.2 — đo thời gian suy luận thật để hiện HUD debug trong game. */
+  private detectMsEma = 0;
+  private detectFpsEma = 0;
+  private lastDetectStartMs = 0;
 
   constructor(callbacks: GestureEngineCallbacks) {
     this.callbacks = callbacks;
@@ -822,6 +869,18 @@ export class GestureRecognition {
     return this.delegate;
   }
 
+  /** Phase 18.2 — thời gian detectForVideo trung bình + FPS detect thật. */
+  getDetectStats(): { detectMs: number; fps: number; width: number; height: number } {
+    const track = this.stream?.getVideoTracks()[0];
+    const st = track?.getSettings();
+    return {
+      detectMs: Math.round(this.detectMsEma),
+      fps: Math.round(this.detectFpsEma),
+      width: st?.width ?? this.video?.videoWidth ?? 0,
+      height: st?.height ?? this.video?.videoHeight ?? 0,
+    };
+  }
+
   getStatus(): GestureEngineStatus {
     return this.status;
   }
@@ -845,6 +904,9 @@ export class GestureRecognition {
     if (this.gameMode === on) return;
     this.gameMode = on;
     this.classifier.updateConfig({ confidenceThreshold: on ? 0.45 : 0.6 });
+    this.gamePointerFilter.reset();
+    this.gamePrevPointer = null;
+    this.applyGameResolution(on);
     const lm = this.landmarker as unknown as {
       setOptions?: (o: Record<string, number>) => Promise<void> | void;
     } | null;
@@ -855,6 +917,9 @@ export class GestureRecognition {
           minHandDetectionConfidence: v,
           minHandPresenceConfidence: v,
           minTrackingConfidence: v,
+          // Phase 18.2 — game chỉ cần 1 tay: numHands 2 -> 1 giảm mạnh chi
+          // phí landmark mỗi frame; đóng game khôi phục 2 tay cho zoom/xoay.
+          numHands: on ? GAME_NUM_HANDS : MEDIAPIPE_NUM_HANDS,
         });
         console.info(`[GestureRecognition] gameMode=${on} MediaPipe thresholds=${v}`);
       } catch (error) {
@@ -865,6 +930,27 @@ export class GestureRecognition {
 
   isGameMode(): boolean {
     return this.gameMode;
+  }
+
+  /**
+   * Phase 18.2 — đổi độ phân giải camera đang chạy: vào game hạ 640x480
+   * (suy luận nhanh hơn hẳn 720p, tay ở 40-60cm vẫn đủ rõ), đóng game
+   * khôi phục 1280x720 cho demo chính. Lỗi thì giữ nguyên, không chặn game.
+   */
+  private applyGameResolution(on: boolean): void {
+    const track = this.stream?.getVideoTracks()[0];
+    if (!track) return;
+    const w = on ? GAME_CAMERA_WIDTH : 1280;
+    const h = on ? GAME_CAMERA_HEIGHT : 720;
+    const cur = track.getSettings();
+    if (cur.width === w && cur.height === h) return;
+    track
+      .applyConstraints({ width: { ideal: w }, height: { ideal: h } })
+      .then(() => {
+        const st = track.getSettings();
+        console.info(`[GestureRecognition] gameMode=${on} camera ${st.width}x${st.height}`);
+      })
+      .catch((error) => console.warn('[GestureRecognition] applyConstraints lỗi, giữ độ phân giải cũ:', error));
   }
 
   private setStatus(status: GestureEngineStatus, message: string): void {
@@ -1010,13 +1096,25 @@ export class GestureRecognition {
       const good = cams.filter((c) => c.label && !bad.test(c.label));
       const preferred =
         good.find((c) => /integrated|built-?in|facetime|hd user|webcam/i.test(c.label)) ?? good[0];
+      // Phase 18.2 — trong game ưu tiên 640x480 trước (ít pixel, suy luận
+      // nhanh, giảm lag tay); demo chính giữ 720p trước như cũ.
+      const sizes = this.gameMode
+        ? [{ width: { ideal: GAME_CAMERA_WIDTH }, height: { ideal: GAME_CAMERA_HEIGHT } },
+           { width: { ideal: 1280 }, height: { ideal: 720 } }]
+        : [{ width: { ideal: 1280 }, height: { ideal: 720 } },
+           { width: { ideal: 640 }, height: { ideal: 480 } }];
       if (preferred?.deviceId) {
-        attempts.push({ video: { deviceId: { exact: preferred.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-        attempts.push({ video: { deviceId: { exact: preferred.deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+        for (const sz of sizes) {
+          attempts.push({ video: { deviceId: { exact: preferred.deviceId }, ...sz }, audio: false });
+        }
+      }
+      for (const sz of sizes) {
+        attempts.push({ video: { ...sz, facingMode: 'user' }, audio: false });
       }
     } catch { /* enumerate lỗi thì dùng mặc định bên dưới */ }
-    attempts.push({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
-    attempts.push({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+    if (attempts.length === 0) {
+      attempts.push({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+    }
     const tryAttempts = async (): Promise<MediaStream> => {
       let lastError: unknown = null;
       for (const constraints of attempts) {
@@ -1185,14 +1283,24 @@ export class GestureRecognition {
       if (!video || !this.landmarker) return;
       if (video.readyState < 2) return;
       if (video.currentTime === this.lastVideoTime) return;
-      if (nowMs - this.lastDetectMs < DETECT_INTERVAL_MS) return;
+      // Phase 18.2 — game: detect mỗi khung video mới, không throttle 16ms.
+      if (!this.gameMode && nowMs - this.lastDetectMs < DETECT_INTERVAL_MS) return;
       this.lastDetectMs = nowMs;
       this.lastVideoTime = video.currentTime;
 
       const tSec = nowMs / 1000;
       let detected: HandLandmarkerResult;
+      const detectStart = performance.now();
       try {
         detected = this.landmarker.detectForVideo(video, Math.round(nowMs));
+        // Phase 18.2 — đo trễ suy luận thật (EMA) cho HUD debug trong game.
+        const dur = performance.now() - detectStart;
+        this.detectMsEma = this.detectMsEma === 0 ? dur : this.detectMsEma * 0.85 + dur * 0.15;
+        if (this.lastDetectStartMs > 0) {
+          const fps = 1000 / Math.max(1, detectStart - this.lastDetectStartMs);
+          this.detectFpsEma = this.detectFpsEma === 0 ? fps : this.detectFpsEma * 0.85 + fps * 0.15;
+        }
+        this.lastDetectStartMs = detectStart;
       } catch (error) {
         console.warn('[GestureRecognition] detectForVideo lỗi, bỏ qua frame:', error);
         return;
@@ -1274,14 +1382,33 @@ export class GestureRecognition {
     // Shaka: khi WASM trả UNKNOWN mà bộ phân loại TS nhận ra Shaka thì dùng kết
     // quả TS. Chỉ nhận đúng Shaka — các kết quả TS khác bỏ qua để không đổi
     // hành vi cũ của đường WASM (vd: không để TS chen ngang SELECT/HOLD).
-    if (this.wasmPipeline && base.gesture === 'none' && usable.length > 0) {
+    if (!this.gameMode && this.wasmPipeline && base.gesture === 'none' && usable.length > 0) { // game không cần Shaka, bỏ lượt classifier phụ
       const tsResult = this.classifier.process(usable, aspect, tSec);
       if (tsResult.gesture === 'shaka') base = tsResult;
     }
-    const extra = this.tracker.update(usable, aspect, base.gesture, tSec);
-    if (extra.length > 0) base.events = [...base.events, ...extra];
-    // Phase 16 — làm mượt thích ứng con trỏ cuối (cả WASM lẫn TS).
-    if (base.pointer) base.pointer = this.pointerFilter.filter(base.pointer, tSec);
+    // Phase 18.2 — game 1 tay: bỏ tracker 2 tay/xoay cổ tay (không dùng).
+    if (!this.gameMode) {
+      const extra = this.tracker.update(usable, aspect, base.gesture, tSec);
+      if (extra.length > 0) base.events = [...base.events, ...extra];
+    }
+    if (this.gameMode && usable.length > 0 && usable[0].landmarks.length >= 21) {
+      // Phase 18.2 — pointer THÔ thẳng từ landmark, bỏ qua EMA 0,72 nội bộ
+      // của classifier/WASM (lớp làm mượt gây trễ lớn nhất), rồi One-Euro
+      // nhanh + dự đoán 50ms. Chụm/nắm: điểm giữa cái-trỏ; còn lại đầu trỏ.
+      const lm = usable[0].landmarks;
+      const pinching = base.gesture === 'pinch' || base.gesture === 'fist' || base.raw === 'PINCH' || base.raw === 'FIST';
+      const raw: [number, number, number] = pinching
+        ? [(lm[4].x + lm[8].x) / 2, (lm[4].y + lm[8].y) / 2, (lm[4].z + lm[8].z) / 2]
+        : [lm[8].x, lm[8].y, lm[8].z];
+      const filtered = this.gamePointerFilter.filter(raw, tSec);
+      const dt = this.gamePrevPointerT > 0 ? tSec - this.gamePrevPointerT : 0;
+      base.pointer = extrapolatePointer(filtered, this.gamePrevPointer, dt);
+      this.gamePrevPointer = filtered;
+      this.gamePrevPointerT = tSec;
+    } else if (base.pointer) {
+      // Phase 16 — làm mượt thích ứng con trỏ cuối (cả WASM lẫn TS).
+      base.pointer = this.pointerFilter.filter(base.pointer, tSec);
+    }
     // Phase 15 — tín hiệu tay trực tiếp: tay tốt nhất (điểm cao nhất) trong
     // các tay MediaPipe vừa phát hiện (kể cả tay chưa đủ trong khung).
     const bestRaw = hands.length > 0 ? hands.reduce((a, b) => (b.score > a.score ? b : a)) : null;
@@ -1313,8 +1440,13 @@ export class GestureRecognition {
     // Phase 16 — hết tay hẳn thì reset One-Euro để lần thấy tay sau không
     // bị kéo từ vị trí cũ (nhảy điểm); còn giữ pointer cũ trong ân hạn
     // mất dấu thoáng qua thì lọc tiếp cho liền mạch.
-    if (base.pointer) base.pointer = this.pointerFilter.filter(base.pointer, tSec);
-    else this.pointerFilter.reset();
+    if (base.pointer && !this.gameMode) base.pointer = this.pointerFilter.filter(base.pointer, tSec);
+    else if (!base.pointer) {
+      this.pointerFilter.reset();
+      this.gamePointerFilter.reset();
+      this.gamePrevPointer = null;
+      this.gamePrevPointerT = 0;
+    }
     return base;
   }
 

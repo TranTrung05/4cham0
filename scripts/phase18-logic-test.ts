@@ -19,6 +19,15 @@ import {
   NET_Z,
   FISH_POINTS,
 } from '../src/modules/boothGameLogic';
+import {
+  extrapolatePointer,
+  GAME_NUM_HANDS,
+  GAME_CAMERA_WIDTH,
+  GAME_CAMERA_HEIGHT,
+  GAME_POINTER_MIN_CUTOFF_HZ,
+  GAME_POINTER_BETA,
+  MEDIAPIPE_NUM_HANDS,
+} from '../src/modules/gestureRecognition';
 
 let passed = 0;
 function check(name: string, cond: boolean, detail = ''): void {
@@ -114,6 +123,20 @@ function main(): void {
   check('5-9 điểm: Thợ bắt cá', titleGame.title().includes('Thợ bắt cá'));
   titleGame.score = 12;
   check('10+ điểm: Thợ săn cá vàng', titleGame.title().includes('cá vàng'));
+
+  // Phase 18.2 — cấu hình giảm lag tay trong game.
+  check('game numHands=1, demo chính giữ 2', GAME_NUM_HANDS === 1 && MEDIAPIPE_NUM_HANDS === 2);
+  check('game camera 640x480', GAME_CAMERA_WIDTH === 640 && GAME_CAMERA_HEIGHT === 480);
+  check('One-Euro game nhanh hơn demo chính (minCutoff 4Hz, beta 14)',
+    GAME_POINTER_MIN_CUTOFF_HZ === 4 && GAME_POINTER_BETA === 14);
+  const pred = extrapolatePointer([0.6, 0.5, 0], [0.5, 0.5, 0], 0.1);
+  check('dự đoán pointer tiến theo vận tốc tay', pred[0] > 0.6 && pred[0] <= 0.67, `x=${pred[0]}`);
+  const predClamp = extrapolatePointer([0.9, 0.5, 0], [0.1, 0.5, 0], 0.016);
+  check('dự đoán pointer bị kẹp không vọt quá 0.07', predClamp[0] <= 0.97 && predClamp[0] >= 0.9);
+  const predNone = extrapolatePointer([0.5, 0.5, 0], null, 0.016);
+  check('không có mẫu trước thì giữ nguyên pointer', predNone[0] === 0.5);
+  const predStill = extrapolatePointer([0.5, 0.5, 0], [0.5, 0.5, 0], 0.016);
+  check('tay đứng yên dự đoán không trôi', predStill[0] === 0.5 && predStill[1] === 0.5);
 
   console.log(`ALL PHASE 18 LOGIC TESTS PASSED (${passed} checks)`);
 }
