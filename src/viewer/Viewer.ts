@@ -72,7 +72,7 @@ import {
 import type { PartLook } from '../core/partBuilder';
 import { robotWavePose } from '../models/robot';
 import { isGizmoHandleActive } from './gizmoPointer';
-import { followFactor, MOUSE_FOLLOW_RATE, SmoothDelta } from './smoothMotion';
+import { DRAG_FOLLOW_RATE, followFactor, MOUSE_FOLLOW_RATE, SmoothDelta } from './smoothMotion';
 import { LabEnvironment } from './LabEnvironment';
 
 export interface ViewerEvents {
@@ -1475,8 +1475,8 @@ export class Viewer {
 
   /**
    * Phase 16 — nội suy linh kiện đang kéo bằng cử chỉ về điểm đích của tay
-   * theo khung render (hệ số độc lập fps: 1-exp(-dt·18), hằng số thời gian
-   * ~55 ms — đủ nhanh để không cảm thấy trễ, đủ mượt để xóa giật nhịp
+   * theo khung render (hệ số độc lập fps, hằng số thời gian ~33 ms
+   * — đủ nhanh để không cảm thấy trễ, đủ mượt để xóa giật nhịp
    * detect). Sau khi dịch chuyển mới đánh giá Smart Snap + hút magnetic
    * (lực hút quy đổi theo dt để giữ đúng cảm giác PULL_STRENGTH ở 30 bước/s
    * như trước, không mạnh lên chỉ vì render 60 fps).
@@ -1486,7 +1486,7 @@ export class Viewer {
     if (!state?.gesture || !state.dragging || !state.target || !this.currentModel) return;
     const comp = this.currentModel.components.find((c) => c.spec.id === state.componentId);
     if (!comp) return;
-    const k = 1 - Math.exp(-dt * 18);
+    const k = followFactor(DRAG_FOLLOW_RATE, dt);
     comp.group.position.lerp(state.target, k);
     if (comp.group.position.distanceToSquared(state.target) < 1e-8) {
       comp.group.position.copy(state.target);

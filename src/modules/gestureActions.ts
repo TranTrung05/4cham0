@@ -140,9 +140,9 @@ export interface SwipeHint {
   speed: number;
 }
 
-const ORBIT_GAIN = 2.5; // radian xoay camera cho mỗi đơn vị dịch tay (chuẩn hóa 0..1).
 const ORBIT_DEADZONE = 0.002; // Phase 16: hạ từ 0,004 — detect ~60 fps thì dịch tay mỗi frame nhỏ đi một nửa; giữ 0,004 sẽ nuốt mất chuyển động xoay chậm. Dịch nhỏ hơn ngưỡng được cộng dồn (mốc giữ nguyên) chứ không bỏ. Rung đã do One-Euro ở engine nén.
-const ORBIT_MAX_PER_FRAME = 0.05; // kẹp xoay mỗi frame để không giật.
+const TURN_MAX_PER_FRAME = 0.4; // chỉ chặn nhảy điểm khi nhận nhầm tay; thấp hơn thì tay đưa nhanh mô hình theo không kịp.
+const WRIST_IDLE_MS = 300; // tay vừa đi chuyển thì cổ tay nghiêng theo tự nhiên, không phải lệnh xoay.
 const ZOOM_MIN_RATIO_DELTA = 0.015; // |tỉ lệ - 1| nhỏ hơn thì không zoom.
 const WRIST_MAX_PER_EVENT = 0.3; // kẹp xoay mỗi sự kiện cổ tay.
 
@@ -157,6 +157,8 @@ export class GestureActionController {
   private dragDepthSmoothed = 0;
   private controlActive = false;
   private lastPointer: { x: number; y: number } | null = null;
+  /** Lần gần nhất mô hình xoay theo tay đi (để bỏ qua xoay cổ tay đi kèm). */
+  private lastTurnMs = -Infinity;
   /** Tỉ lệ zoom hai tay tích lũy, chưa đủ ngưỡng để áp. */
   private zoomRatio = 1;
   private lastActionLabel = '—';
@@ -224,6 +226,15 @@ export class GestureActionController {
     return this.swipeHint;
   }
 
+  private turnSign(): 1 | -1 {
+    return this.getSettings().gestureReverseTurn ? -1 : 1;
+  }
+
+  /** Xoay mô hình theo tay sang phải (+), đã tính cài đặt đảo chiều. */
+  private turnModel(angle: number): void {
+    this.viewer.rotateModelBy(this.turnSign() * angle);
+  }
+
   /**
    * Phase 14 — áp trớn vuốt còn lại (gọi mỗi frame kể cả khi không có tay:
    * mô hình trớn dần rồi dừng hẳn sau khi vuốt kết thúc).
@@ -232,7 +243,7 @@ export class GestureActionController {
     if (this.dragging) return null;
     const mom = this.swipe.tick(nowSec);
     if (!mom.active) return null;
-    this.viewer.rotateModelBy(mom.angleDelta);
+    this.turnModel(mom.angleDelta);
     return 'Đang trớn sau cú vuốt — mô hình xoay chậm dần rồi dừng';
   }
 
@@ -294,6 +305,9 @@ export class GestureActionController {
         actionLabel = 'Đã kích hoạt — cử chỉ sẵn sàng';
         this.callbacks.onStatus(actionLabel);
       }
+      // Tay thường xòe sẵn trong lúc chờ mở khóa: ACTIVATE đã phát từ lúc còn khóa và
+      // không phát lại, nên phải bật ở đây — nếu không, đưa tay đi mô hình không xoay.
+      if (result.gesture === 'open-palm') this.controlActive = true;
     }
 
     // Tay rời khung hình → thả vật ngay, dừng xoay (chế độ điều khiển vẫn giữ
@@ -343,6 +357,7 @@ export class GestureActionController {
 
     if (result.handCount < 2) this.zoomRatio = 1;
     let keepAnchor = false;
+    const position = result.palm ?? pointer;
 
     // Xử lý sự kiện cử chỉ theo thứ tự (GRAB/HOLD/RELEASE/SELECT/...).
     for (const event of result.events) {
@@ -430,9 +445,9 @@ export class GestureActionController {
         }
         case 'WRIST_ROTATE': {
           // Xoay cổ tay (tay mở, giữ yên): xoay mô hình quanh trục Y.
-          if (!event.angleDelta) break;
+          if (!event.angleDelta || now - this.lastTurnMs < WRIST_IDLE_MS) break;
           const delta = Math.max(-WRIST_MAX_PER_EVENT, Math.min(WRIST_MAX_PER_EVENT, event.angleDelta));
-          this.viewer.rotateModelBy(delta);
+          this.turnModel(delta);
           actionLabel = `Xoay cổ tay — đang xoay mô hình (${(delta * 180 / Math.PI).toFixed(0)}°)`;
           break;
         }
@@ -483,12 +498,16 @@ export class GestureActionController {
       !this.dragging &&
       this.controlActive &&
       result.gesture === 'open-palm' &&
-      pointer &&
+      position &&
       result.handCount === 1
     ) {
-      const swipe = this.swipe.update(pointer[0], pointer[1], nowSec);
+      const swipe = this.swipe.update(position[0], position[1], nowSec);
+      const turn = (delta: number): number =>
+        Math.max(-TURN_MAX_PER_FRAME, Math.min(TURN_MAX_PER_FRAME, delta * SWIPE_GAIN));
       if (swipe.swiping) {
-        this.viewer.rotateModelBy(swipe.angleDelta);
+        // Xoay theo quãng tay đi thật, không theo vận tốc đã làm mượt (trễ ~0,1 giây).
+        if (this.lastPointer) this.turnModel(turn(position[0] - this.lastPointer.x));
+        this.lastTurnMs = now;
         const dir = swipe.direction === 'right' ? 'phải' : 'trái';
         const degPerSec = Math.abs(swipe.velocity) * SWIPE_GAIN * (180 / Math.PI);
         actionLabel = `Vuốt sang ${dir} — đang xoay mô hình (~${degPerSec.toFixed(0)}°/giây)`;
@@ -496,15 +515,13 @@ export class GestureActionController {
       } else {
         this.swipeHint = null;
         if (this.lastPointer) {
-          const dx = pointer[0] - this.lastPointer.x;
-          const dy = pointer[1] - this.lastPointer.y;
+          const dx = position[0] - this.lastPointer.x;
+          const dy = position[1] - this.lastPointer.y;
           if (Math.hypot(dx, dy) >= ORBIT_DEADZONE) {
-            const ox = Math.max(-ORBIT_MAX_PER_FRAME, Math.min(ORBIT_MAX_PER_FRAME, dx * ORBIT_GAIN));
-            const oy = Math.max(-ORBIT_MAX_PER_FRAME, Math.min(ORBIT_MAX_PER_FRAME, dy * ORBIT_GAIN));
-            // Cùng quy ước với kéo chuột (OrbitControls): tay sang phải = camera
-            // sang trái (thấy mặt phải mô hình); tay lên = camera xuống.
-            this.viewer.orbitCamera(-ox);
-            this.viewer.orbitCameraVertical(oy);
+            // Camera đi ngược chiều mô hình nên đổi dấu; tay lên = camera xuống.
+            this.viewer.orbitCamera(-this.turnSign() * turn(dx));
+            this.viewer.orbitCameraVertical(turn(dy));
+            this.lastTurnMs = now;
             actionLabel = 'Bàn tay mở — đang xoay mô hình theo tay';
           } else {
             keepAnchor = true;
@@ -523,8 +540,8 @@ export class GestureActionController {
       if (momentumLabel) actionLabel = momentumLabel;
     }
 
-    if (!pointer) this.lastPointer = null;
-    else if (!keepAnchor) this.lastPointer = { x: pointer[0], y: pointer[1] };
+    if (!position) this.lastPointer = null;
+    else if (!keepAnchor) this.lastPointer = { x: position[0], y: position[1] };
 
     // An toàn: cử chỉ đổi sang dạng khác mà không có RELEASE (vd: mất dấu rồi
     // nhận lại) thì cũng thả vật — không bao giờ kéo "ma".

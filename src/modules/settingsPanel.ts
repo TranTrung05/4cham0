@@ -44,6 +44,7 @@ export class SettingsPanel {
   private speakResponses = el<HTMLInputElement>('set-speak-responses');
   private aiStatus = el<HTMLParagraphElement>('settings-ai-status');
   private gestureEnabled = el<HTMLInputElement>('set-gesture-enabled');
+  private gestureReverseTurn = el<HTMLInputElement>('set-gesture-reverse-turn');
   private gestureConfidence = el<HTMLInputElement>('set-gesture-confidence');
   private gestureConfidenceLabel = el<HTMLSpanElement>('set-gesture-confidence-label');
   private gestureSmoothing = el<HTMLInputElement>('set-gesture-smoothing');
@@ -77,6 +78,7 @@ export class SettingsPanel {
     this.speakResponses.addEventListener('change', () => this.apply());
     // Cử chỉ tay (Phase 5): bật/tắt + ngưỡng tin cậy + làm mượt + ổn định + vùng hiệu chỉnh.
     this.gestureEnabled.addEventListener('change', () => this.apply());
+    this.gestureReverseTurn.addEventListener('change', () => this.apply());
     // Phase 10: mở modal hướng dẫn cử chỉ từ Cài đặt.
     el<HTMLButtonElement>('btn-gesture-guide-settings').addEventListener('click', () =>
       this.callbacks.onOpenGestureGuide?.(),
@@ -127,6 +129,7 @@ export class SettingsPanel {
     this.accent.value = settings.accentColor;
     this.speakResponses.checked = settings.speakResponses;
     this.gestureEnabled.checked = settings.gestureEnabled;
+    this.gestureReverseTurn.checked = settings.gestureReverseTurn ?? false;
     this.gestureConfidence.value = String(settings.gestureConfidence);
     this.gestureConfidenceLabel.textContent = settings.gestureConfidence.toFixed(2);
     this.gestureSmoothing.value = String(settings.gestureSmoothing);
@@ -159,6 +162,7 @@ export class SettingsPanel {
       accentColor: this.accent.value,
       speakResponses: this.speakResponses.checked,
       gestureEnabled: this.gestureEnabled.checked,
+      gestureReverseTurn: this.gestureReverseTurn.checked,
       gestureConfidence: Number(this.gestureConfidence.value) || 0.6,
       gestureSmoothing: Number.isFinite(smoothing) ? smoothing : 0.72,
       gestureStableFrames: Math.round(Number(this.gestureStableFrames.value)) || 4,

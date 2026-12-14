@@ -5,8 +5,10 @@
  * phần còn phải đi, vòng vẽ rút dần phần đó ra.
  */
 
-/** Tốc độ bám theo tay (1/giây, mỗi tầng): trễ tổng ~55 ms. */
-export const HAND_FOLLOW_RATE = 36;
+/** Tốc độ bám theo tay (1/giây, mỗi tầng): trễ tổng ~40 ms. */
+export const HAND_FOLLOW_RATE = 50;
+/** Tốc độ linh kiện đang cầm bám theo tay (1/giây, một tầng): trễ ~33 ms. */
+export const DRAG_FOLLOW_RATE = 30;
 /** Tốc độ bám theo chuột (1/giây): trễ ~20 ms — chuột phải bám sát con trỏ. */
 export const MOUSE_FOLLOW_RATE = 50;
 

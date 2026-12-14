@@ -146,7 +146,7 @@ function testMomentumWithStillHand(): void {
   check('trớn controller: vuốt có xoay mô hình', swiped > 0);
   for (let i = 0; i < 90; i++) frame(0.65);
   const still = rotations.slice(swiped).reduce((sum, v) => sum + v, 0);
-  check('trớn controller: giữ yên tay → mô hình xoay tiếp', still > 0.05, `still=${still}`);
+  check('trớn controller: giữ yên tay → mô hình xoay tiếp', Math.abs(still) > 0.05, `still=${still}`);
   const stopped = rotations.length;
   for (let i = 0; i < 30; i++) frame(0, [], 0);
   check('trớn controller: đã dừng thì rút tay ra không xoay vọt thêm', rotations.length === stopped);

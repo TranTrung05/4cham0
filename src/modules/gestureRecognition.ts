@@ -104,6 +104,11 @@ export interface GestureFrameResult {
   state: 'NO_HAND' | 'IDLE' | 'ACTIVE' | 'GRABBING';
   /** Vị trí con trỏ tay đã làm mượt (chuẩn hóa 0..1), null khi không có tay. */
   pointer: [number, number, number] | null;
+  /**
+   * Tâm bàn tay chính (0..1, đã lọc nhẹ) — dùng để xoay theo hướng tay đi. Đầu ngón trỏ
+   * không dùng được: nghiêng cổ tay là nó chạy xa dù bàn tay đứng yên. Engine điền.
+   */
+  palm?: [number, number] | null;
   /** Phase 15 — tín hiệu tay trực tiếp của frame này (engine điền trong processHands/handLost; classifier thuần không biết điểm MediaPipe thô). */
   signal?: HandSignal;
   handCount: number;
@@ -770,10 +775,23 @@ export const GAME_NUM_HANDS = 1;
 export const GAME_CONFIDENCE = 0.45;
 export const GAME_CAMERA_WIDTH = 640;
 export const GAME_CAMERA_HEIGHT = 480;
-export const GAME_POINTER_MIN_CUTOFF_HZ = 4.0; // demo chính 1,5 Hz
-export const GAME_POINTER_BETA = 14.0; // demo chính 4,0 — bám tay nhanh, vợt to nên rung nhẹ không sao
+export const GAME_POINTER_MIN_CUTOFF_HZ = 4.0; // demo chính theo cài đặt làm mượt
+export const GAME_POINTER_BETA = 14.0; // dùng chung với demo chính — bám tay nhanh, vợt to nên rung nhẹ không sao
 export const GAME_POINTER_PREDICT_SEC = 0.05; // dự đoán trước 50 ms bù trễ suy luận
 export const GAME_POINTER_MAX_PREDICT_OFFSET = 0.07; // kẹp dự đoán, không vọt quá tay thật
+
+/**
+ * Bộ lọc vị trí tay cho demo chính: lấy thẳng từ landmark rồi lọc MỘT lần. Trước đây qua hai
+ * lớp (EMA 0,72 trong classifier/WASM rồi One-Euro chậm) nên tay trễ hơn 0,1 giây.
+ * `smoothing` là mức làm mượt trong Cài đặt (0..1): cao thì tay đứng yên ít rung hơn.
+ */
+export function makeHandFilter(smoothing: number): PointerOneEuroFilter {
+  return new PointerOneEuroFilter({
+    minCutoffHz: Math.max(0.8, 9 * (1 - smoothing)),
+    beta: GAME_POINTER_BETA,
+    derivativeCutoffHz: 5,
+  });
+}
 
 /** Dự đoán vị trí pointer theo vận tốc (ngoại suy tuyến tính, kẹp độ lệch). */
 export function extrapolatePointer(
@@ -825,7 +843,8 @@ export class GestureRecognition {
    * backend WASM lẫn TS (WASM biên dịch sẵn không đổi được hệ số EMA nội bộ
    * của nó; lọc thích ứng ở đây mới là chỗ quyết định độ mượt cảm nhận).
    */
-  private pointerFilter = new PointerOneEuroFilter();
+  private pointerFilter = makeHandFilter(DEFAULT_GESTURE_CLASSIFIER_CONFIG.smoothing);
+  private palmFilter = makeHandFilter(DEFAULT_GESTURE_CLASSIFIER_CONFIG.smoothing);
   /** Phase 18.2 — lọc pointer nhanh riêng game + trạng thái dự đoán vị trí. */
   private gamePointerFilter = new PointerOneEuroFilter({
     minCutoffHz: GAME_POINTER_MIN_CUTOFF_HZ,
@@ -894,6 +913,10 @@ export class GestureRecognition {
 
   updateConfig(patch: Partial<GestureClassifierConfig>): void {
     if (patch.confidenceThreshold !== undefined) this.userConfidence = patch.confidenceThreshold;
+    if (patch.smoothing !== undefined) {
+      this.pointerFilter = makeHandFilter(patch.smoothing);
+      this.palmFilter = makeHandFilter(patch.smoothing);
+    }
     this.classifier.updateConfig(this.gameMode ? { ...patch, confidenceThreshold: GAME_CONFIDENCE } : patch);
   }
 
@@ -1186,6 +1209,7 @@ export class GestureRecognition {
     this.classifier.reset();
     this.tracker.reset();
     this.pointerFilter.reset();
+    this.palmFilter.reset();
     this.running = true;
     this.demo = false;
     this.lastVideoTime = -1;
@@ -1213,6 +1237,7 @@ export class GestureRecognition {
     this.classifier.reset();
     this.tracker.reset();
     this.pointerFilter.reset();
+    this.palmFilter.reset();
     this.setStatus(
       'demo',
       'Chế độ tay giả lập (demo — không dùng camera thật): tay tổng hợp đang chạy qua đúng pipeline phân loại.',
@@ -1268,6 +1293,7 @@ export class GestureRecognition {
     this.classifier.reset();
     this.tracker.reset();
     this.pointerFilter.reset();
+    this.palmFilter.reset();
     this.setStatus('idle', 'Cử chỉ tay đang tắt — bấm “Bật camera” để dùng.');
   }
 
@@ -1395,20 +1421,27 @@ export class GestureRecognition {
       const extra = this.tracker.update(usable, aspect, base.gesture, tSec);
       if (extra.length > 0) base.events = [...base.events, ...extra];
     }
-    if (this.gameMode && usable.length > 0 && usable[0].landmarks.length >= 21) {
-      // Phase 18.2 — pointer THÔ thẳng từ landmark, bỏ qua EMA 0,72 nội bộ
+    if (usable.length > 0 && usable[0].landmarks.length >= 21) {
+      // Pointer THÔ thẳng từ landmark, bỏ qua EMA 0,72 nội bộ
       // của classifier/WASM (lớp làm mượt gây trễ lớn nhất), rồi One-Euro
-      // nhanh + dự đoán 50ms. Chụm/nắm: điểm giữa cái-trỏ; còn lại đầu trỏ.
+      // nhanh (game dự đoán thêm 50ms). Chụm/nắm: điểm giữa cái-trỏ; còn lại đầu trỏ.
       const lm = usable[0].landmarks;
       const pinching = base.gesture === 'pinch' || base.gesture === 'fist' || base.raw === 'PINCH' || base.raw === 'FIST';
       const raw: [number, number, number] = pinching
         ? [(lm[4].x + lm[8].x) / 2, (lm[4].y + lm[8].y) / 2, (lm[4].z + lm[8].z) / 2]
         : [lm[8].x, lm[8].y, lm[8].z];
-      const filtered = this.gamePointerFilter.filter(raw, tSec);
-      const dt = this.gamePrevPointerT > 0 ? tSec - this.gamePrevPointerT : 0;
-      base.pointer = extrapolatePointer(filtered, this.gamePrevPointer, dt);
-      this.gamePrevPointer = filtered;
-      this.gamePrevPointerT = tSec;
+      if (this.gameMode) {
+        const filtered = this.gamePointerFilter.filter(raw, tSec);
+        const dt = this.gamePrevPointerT > 0 ? tSec - this.gamePrevPointerT : 0;
+        base.pointer = extrapolatePointer(filtered, this.gamePrevPointer, dt);
+        this.gamePrevPointer = filtered;
+        this.gamePrevPointerT = tSec;
+      } else {
+        base.pointer = this.pointerFilter.filter(raw, tSec);
+        const palm = [0, 5, 9, 13, 17].reduce((sum, i) => [sum[0] + lm[i].x / 5, sum[1] + lm[i].y / 5], [0, 0]);
+        const [px, py] = this.palmFilter.filter([palm[0], palm[1], 0], tSec);
+        base.palm = [px, py];
+      }
     } else if (base.pointer) {
       // Phase 16 — làm mượt thích ứng con trỏ cuối (cả WASM lẫn TS).
       base.pointer = this.pointerFilter.filter(base.pointer, tSec);
@@ -1447,6 +1480,7 @@ export class GestureRecognition {
     if (base.pointer && !this.gameMode) base.pointer = this.pointerFilter.filter(base.pointer, tSec);
     else if (!base.pointer) {
       this.pointerFilter.reset();
+      this.palmFilter.reset();
       this.gamePointerFilter.reset();
       this.gamePrevPointer = null;
       this.gamePrevPointerT = 0;

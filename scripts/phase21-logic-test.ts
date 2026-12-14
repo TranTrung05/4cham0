@@ -2,12 +2,15 @@
  * Unit test logic Phase 21 — chuyển động mượt theo khung hình vẽ:
  * 1. SmoothDelta: không giật theo nhịp camera 30 ảnh/giây, không trôi góc, không phụ thuộc FPS.
  * 2. Trớn vuốt chạy theo khung hình vẽ, tổng góc không đổi, không cộng đôi khi đang vuốt.
+ * 4. Mở khóa khi tay đã xòe sẵn thì đưa tay phải xoay được; cổ tay nghiêng theo không chen vào.
+ * 5. Đảo chiều xoay ngang theo cài đặt; tay qua bộ lọc mới bám nhanh.
  * 3. Cử động tay nhỏ và zoom hai tay được cộng dồn thay vì bỏ đi.
  */
 declare const process: { exit(code: number): never };
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { GestureActionController, type GestureViewer } from '../src/modules/gestureActions';
-import type { GestureActionEvent, GestureFrameResult, HandInput } from '../src/modules/gestureRecognition';
+import { makeHandFilter, type GestureActionEvent, type GestureFrameResult, type HandInput } from '../src/modules/gestureRecognition';
+import { SWIPE_GAIN } from '../src/modules/swipeRotate';
 import { followFactor, MOUSE_FOLLOW_RATE, SmoothDelta } from '../src/viewer/smoothMotion';
 
 let passed = 0;
@@ -75,7 +78,7 @@ interface Recorder {
   frame(x: number, tMs: number, options?: { events?: GestureActionEvent[]; handCount?: number; gesture?: string }): void;
 }
 
-function makeController(dwellEnabled = false): Recorder {
+function makeController(dwellEnabled = false, reverse = true): Recorder {
   const model: number[] = [];
   const orbit: number[] = [];
   const zoom: number[] = [];
@@ -89,7 +92,7 @@ function makeController(dwellEnabled = false): Recorder {
   } as unknown as GestureViewer;
   const controller = new GestureActionController(
     viewer,
-    () => ({ ...DEFAULT_SETTINGS }),
+    () => ({ ...DEFAULT_SETTINGS, gestureReverseTurn: reverse }),
     { onStatus: () => undefined, onDisplay: () => undefined, onCycleToolMode: () => undefined },
     { dwellEnabled },
   );
@@ -144,7 +147,7 @@ function testMomentum(): void {
   const slow = coast(30);
   const fast = coast(144);
   check('trớn: vẽ 144 khung/giây thì mô hình nhúc nhích nhiều khung hơn hẳn 30', fast.moves > slow.moves * 4, `${fast.moves} / ${slow.moves}`);
-  check('trớn: tổng góc gần như không đổi theo FPS', Math.abs(fast.total - slow.total) < slow.total * 0.1, `${fast.total} / ${slow.total}`);
+  check('trớn: tổng góc gần như không đổi theo FPS', Math.abs(fast.total - slow.total) < Math.abs(slow.total) * 0.1, `${fast.total} / ${slow.total}`);
 
   const r = makeController();
   const t = swipe(r);
@@ -166,7 +169,7 @@ function testAccumulation(): void {
   slow.frame(0.4, t, { events: [ACTIVATE] });
   for (let i = 1; i <= 60; i++) slow.frame(0.4 + i * 0.001, (t += 33)); // mỗi ảnh dịch 0,001 < ngưỡng 0,002
   const turned = Math.abs(sum(slow.orbit));
-  check('tay đưa rất chậm vẫn xoay đủ góc nhìn', Math.abs(turned - 0.06 * 2.5) < 0.01, `góc=${turned}`);
+  check('tay đưa rất chậm vẫn xoay đủ góc nhìn', Math.abs(turned - 0.06 * SWIPE_GAIN) < 0.01, `góc=${turned}`);
 
   const still = makeController();
   t = 10_000;
@@ -186,7 +189,60 @@ function testAccumulation(): void {
   check('zoom hai tay: nhận nhầm tay (tỉ lệ nhảy vọt) vẫn bị kẹp 10%', zoom.zoom[zoom.zoom.length - 1] === 0.9);
 }
 
+function testUnlockThenMove(): void {
+  // Tay xòe sẵn suốt 2 giây chờ mở khóa: ACTIVATE chỉ phát một lần, lúc còn khóa.
+  const r = makeController(true);
+  let t = 10_000;
+  r.frame(0.4, t, { events: [ACTIVATE] });
+  for (let i = 0; i < 75; i++) r.frame(0.4, (t += 33));
+  const tilt: GestureActionEvent[] = [
+    { action: 'WRIST_ROTATE', gesture: 'OPEN_PALM', confidence: 1, hand: 'right', angleDelta: -0.2 },
+  ];
+  for (let i = 1; i <= 20; i++) r.frame(0.4 + i * 0.005, (t += 33), { events: i === 10 ? tilt : [] });
+  check('mở khóa khi tay đã xòe sẵn → đưa tay là xoay ngay', Math.abs(sum(r.orbit)) > 0.1 * SWIPE_GAIN * 0.9, `góc=${sum(r.orbit)}`);
+  check('cổ tay nghiêng theo lúc tay đang đi → không chen lệnh xoay', r.model.length === 0);
+  for (let i = 0; i < 15; i++) r.frame(0.5, (t += 33));
+  r.frame(0.5, (t += 33), { events: tilt });
+  check('tay đứng yên rồi nghiêng cổ tay → vẫn xoay', r.model.length === 1);
+}
+
+function testDirection(): void {
+  const turn = (reverse: boolean, perFrame: number): { model: number; orbit: number } => {
+    const r = makeController(false, reverse);
+    let t = 10_000;
+    r.frame(0.3, t, { events: [ACTIVATE] });
+    for (let i = 1; i <= 10; i++) r.frame(0.3 + i * perFrame, (t += 33));
+    return { model: sum(r.model), orbit: sum(r.orbit) };
+  };
+  for (const [name, speed] of [['đưa chậm', 0.005], ['vuốt nhanh', 0.04]] as const) {
+    const normal = turn(false, speed);
+    const reversed = turn(true, speed);
+    // Camera đi sang trái trông giống mô hình xoay sang phải nên lấy model − orbit.
+    const view = (a: { model: number; orbit: number }): number => a.model - a.orbit;
+    check(`${name}: bật đảo chiều → xoay ngược lại đúng bằng góc cũ`, view(normal) > 0 && Math.abs(view(normal) + view(reversed)) < 1e-9);
+    check(`${name}: góc xoay theo đúng quãng tay đi`, Math.abs(view(normal) - 10 * speed * SWIPE_GAIN) < 0.01, `${view(normal)}`);
+  }
+}
+
+function testHandFilter(): void {
+  const filter = makeHandFilter(DEFAULT_SETTINGS.gestureSmoothing);
+  let lag = 0;
+  for (let i = 0; i <= 30; i++) {
+    const hand = 0.2 + i * 0.02; // 0,6 khung hình mỗi giây
+    lag = (hand - filter.filter([hand, 0.5, 0], i / 30)[0]) / 0.6;
+  }
+  check('lọc tay: trễ dưới 40 ms khi tay đi đều', lag < 0.04, `trễ=${(lag * 1000).toFixed(0)} ms`);
+  const still = makeHandFilter(DEFAULT_SETTINGS.gestureSmoothing);
+  const out: number[] = [];
+  for (let i = 0; i < 60; i++) out.push(still.filter([0.5 + (i % 2 ? 0.002 : -0.002), 0.5, 0], i / 30)[0]);
+  const shake = Math.max(...out.slice(30)) - Math.min(...out.slice(30));
+  check('lọc tay: tay đứng yên vẫn bớt rung', shake < 0.002, `rung=${shake}`);
+}
+
 try {
+  testUnlockThenMove();
+  testDirection();
+  testHandFilter();
   testSmoothDelta();
   testMomentum();
   testAccumulation();

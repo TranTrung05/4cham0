@@ -31,6 +31,11 @@ export interface AppSettings {
   /** Lề vùng hiệu chỉnh 0–0,3 (tay chỉ có hiệu lực khi nằm trong khung trong). */
   gestureCalibrationInset: number;
   /**
+   * Đảo chiều xoay ngang bằng tay. Mô hình hologram trong suốt nên mắt thường bám theo phần
+   * phía sau: xoay "đúng" hình học (mặt gần theo tay) lại trông như ngược tay.
+   */
+  gestureReverseTurn?: boolean;
+  /**
    * URL backend HTTP (Phase 7). Trống = chế độ demo local (không gọi mạng,
    * dữ liệu lưu trong trình duyệt qua DataStore). Có URL thì app đồng bộ tiến
    * độ/báo cáo lên backend đó (`/api/health`, `/api/progress`, `/api/reports`).
@@ -52,6 +57,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gestureSmoothing: 0.72,
   gestureStableFrames: 3, // Phase 16: detect ~60 fps nên 3 frame đã đủ ổn định, chốt cử chỉ nhanh hơn.
   gestureCalibrationInset: 0.1,
+  gestureReverseTurn: true,
   backendUrl: '',
 };
 

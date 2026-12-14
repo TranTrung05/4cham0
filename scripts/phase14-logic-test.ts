@@ -524,7 +524,7 @@ async function main(): Promise<void> {
     check('momentum: hết trớn thì tick trả 0', m.tick(t).angleDelta === 0);
     m.reset();
     check('swipe: reset xóa trớn', m.isMomentumActive() === false);
-    check(`SWIPE_GAIN = ${SWIPE_GAIN} (1 NDC/s → 2 rad/s)`, SWIPE_GAIN === 2.0);
+    check(`SWIPE_GAIN = ${SWIPE_GAIN} (1 NDC/s → 3,5 rad/s, bề mặt mô hình theo kịp tay)`, SWIPE_GAIN === 3.5);
   }
 
   // ---------- 13. Vuốt xoay qua controller: không xung đột pinch-drag / orbit chậm ----------

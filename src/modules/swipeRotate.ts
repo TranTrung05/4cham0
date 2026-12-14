@@ -21,8 +21,12 @@
 export const SWIPE_MIN_VELOCITY = 0.35;
 /** Cửa sổ đo vận tốc (giây) — đủ dài để làm mượt rung tay, đủ ngắn để phản hồi nhanh. */
 export const SWIPE_WINDOW_SEC = 0.12;
-/** Hệ số: tay di chuyển 1 NDC/giây → mô hình xoay 2 rad/giây. */
-export const SWIPE_GAIN = 2.0;
+/**
+ * Góc xoay (radian) cho mỗi đơn vị tay dịch ngang (1 = hết chiều rộng khung hình). Dùng chung
+ * cho đưa chậm, vuốt nhanh và trớn để chuyển qua lại không đổi tốc độ. 3,5: bề mặt mô hình
+ * đi gần bằng quãng tay trên màn hình.
+ */
+export const SWIPE_GAIN = 3.5;
 /** Hằng số thời gian trớn (giây): vận tốc trớn giảm còn ~37% sau 0,45 s. */
 export const SWIPE_MOMENTUM_TAU_SEC = 0.45;
 /** Dưới tốc độ trớn này (NDC/giây) thì coi như đã dừng hẳn. */
