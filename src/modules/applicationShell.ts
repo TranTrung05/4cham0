@@ -232,6 +232,7 @@ export class AppShell {
     // Assembly Engine chạy animation theo từng khung hình của Viewer.
     this.viewer.onTick((dt) => {
       this.assembly.update(dt);
+      this.gestureActions?.tick();
     });
     this.progress = new ProgressManager(this.assembly);
     this.camera = new CameraController(this.viewer);

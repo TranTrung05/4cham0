@@ -141,10 +141,9 @@ export interface SwipeHint {
 }
 
 const ORBIT_GAIN = 2.5; // radian xoay camera cho mỗi đơn vị dịch tay (chuẩn hóa 0..1).
-const ORBIT_DEADZONE = 0.002; // Phase 16: hạ từ 0,004 — detect ~60 fps thì dịch tay mỗi frame nhỏ đi một nửa; giữ 0,004 sẽ nuốt mất chuyển động xoay chậm. Rung đã do One-Euro ở engine nén.
+const ORBIT_DEADZONE = 0.002; // Phase 16: hạ từ 0,004 — detect ~60 fps thì dịch tay mỗi frame nhỏ đi một nửa; giữ 0,004 sẽ nuốt mất chuyển động xoay chậm. Dịch nhỏ hơn ngưỡng được cộng dồn (mốc giữ nguyên) chứ không bỏ. Rung đã do One-Euro ở engine nén.
 const ORBIT_MAX_PER_FRAME = 0.05; // kẹp xoay mỗi frame để không giật.
 const ZOOM_MIN_RATIO_DELTA = 0.015; // |tỉ lệ - 1| nhỏ hơn thì không zoom.
-const ZOOM_THROTTLE_MS = 80;
 const WRIST_MAX_PER_EVENT = 0.3; // kẹp xoay mỗi sự kiện cổ tay.
 
 export class GestureActionController {
@@ -158,7 +157,8 @@ export class GestureActionController {
   private dragDepthSmoothed = 0;
   private controlActive = false;
   private lastPointer: { x: number; y: number } | null = null;
-  private lastZoomMs = 0;
+  /** Tỉ lệ zoom hai tay tích lũy, chưa đủ ngưỡng để áp. */
+  private zoomRatio = 1;
   private lastActionLabel = '—';
   /** Cử chỉ ổn định của frame trước — dùng phát hiện chuyển đổi nắm tay → xòe tay. */
   private lastStableGesture: string = 'none';
@@ -187,6 +187,7 @@ export class GestureActionController {
     this.dragDepthSmoothed = 0;
     this.controlActive = false;
     this.lastPointer = null;
+    this.zoomRatio = 1;
     this.lastActionLabel = '—';
     this.lastStableGesture = 'none';
     this.dwell.reset();
@@ -233,6 +234,17 @@ export class GestureActionController {
     if (!mom.active) return null;
     this.viewer.rotateModelBy(mom.angleDelta);
     return 'Đang trớn sau cú vuốt — mô hình xoay chậm dần rồi dừng';
+  }
+
+  /**
+   * Trớn theo khung hình vẽ (AppShell gọi từ Viewer.onTick) để mô hình không trớn giật theo
+   * nhịp camera. Dùng cùng đồng hồ với handleFrame: tracker tính theo mốc thời gian nên gọi
+   * xen kẽ hai nơi vẫn ra đúng tổng góc.
+   */
+  tick(nowMs = Date.now()): void {
+    if (this.swipeHint) return; // Đang vuốt: handleFrame xoay theo tay.
+    if (this.dwellEnabled && this.dwell.getState() !== 'unlocked') return;
+    this.applyMomentum(nowMs / 1000);
   }
 
   handleFrame(result: GestureFrameResult, hands: readonly HandInput[], _isDemo: boolean, nowMs?: number): void {
@@ -295,6 +307,7 @@ export class GestureActionController {
         actionLabel = 'Không thấy tay trong khung hình';
       }
       this.swipe.endSwipe();
+      this.swipeHint = null;
       const momentumLabel = this.applyMomentum(nowSec);
       if (momentumLabel) actionLabel = momentumLabel;
       this.lastPointer = null;
@@ -327,6 +340,9 @@ export class GestureActionController {
       );
       return;
     }
+
+    if (result.handCount < 2) this.zoomRatio = 1;
+    let keepAnchor = false;
 
     // Xử lý sự kiện cử chỉ theo thứ tự (GRAB/HOLD/RELEASE/SELECT/...).
     for (const event of result.events) {
@@ -401,11 +417,10 @@ export class GestureActionController {
         case 'TWO_HANDS': {
           // Hai tay: mở rộng → phóng to, thu hẹp → thu nhỏ (theo tỉ lệ khoảng cách).
           if (!event.ratio) break;
-          const now = Date.now();
-          if (Math.abs(event.ratio - 1) < ZOOM_MIN_RATIO_DELTA) break;
-          if (now - this.lastZoomMs < ZOOM_THROTTLE_MS) break;
-          this.lastZoomMs = now;
-          const factor = Math.max(0.9, Math.min(1.1, 1 / event.ratio));
+          this.zoomRatio *= event.ratio;
+          if (Math.abs(this.zoomRatio - 1) < ZOOM_MIN_RATIO_DELTA) break;
+          const factor = Math.max(0.9, Math.min(1.1, 1 / this.zoomRatio));
+          this.zoomRatio = 1;
           this.viewer.zoomBy(factor);
           actionLabel =
             event.ratio > 1
@@ -491,6 +506,8 @@ export class GestureActionController {
             this.viewer.orbitCamera(-ox);
             this.viewer.orbitCameraVertical(oy);
             actionLabel = 'Bàn tay mở — đang xoay mô hình theo tay';
+          } else {
+            keepAnchor = true;
           }
         }
         // Tay mở nhưng không vuốt (đứng yên / di chuyển chậm): trớn cũ decay.
@@ -506,8 +523,8 @@ export class GestureActionController {
       if (momentumLabel) actionLabel = momentumLabel;
     }
 
-    if (pointer) this.lastPointer = { x: pointer[0], y: pointer[1] };
-    else this.lastPointer = null;
+    if (!pointer) this.lastPointer = null;
+    else if (!keepAnchor) this.lastPointer = { x: pointer[0], y: pointer[1] };
 
     // An toàn: cử chỉ đổi sang dạng khác mà không có RELEASE (vd: mất dấu rồi
     // nhận lại) thì cũng thả vật — không bao giờ kéo "ma".

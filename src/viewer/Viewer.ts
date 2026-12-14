@@ -72,6 +72,7 @@ import {
 import type { PartLook } from '../core/partBuilder';
 import { robotWavePose } from '../models/robot';
 import { isGizmoHandleActive } from './gizmoPointer';
+import { followFactor, MOUSE_FOLLOW_RATE, SmoothDelta } from './smoothMotion';
 import { LabEnvironment } from './LabEnvironment';
 
 export interface ViewerEvents {
@@ -141,7 +142,8 @@ interface DragState {
    * Phase 16 — điểm đích của kéo cử chỉ (đã kẹp bounds). moveGestureDrag chỉ
    * cập nhật đích theo nhịp detect; vòng render nội suy vị trí linh kiện về
    * đích mỗi khung hình (updateGestureDrag) nên linh kiện trượt mượt 60 fps
-   * kể cả khi detect chậm hơn. Kéo chuột không dùng (target luôn null).
+   * kể cả khi detect chậm hơn. Kéo chuột cũng dùng, nhưng bám nhanh hơn và
+   * đích đã tính sẵn lực hút (xem applyDragMove).
    */
   target: THREE.Vector3 | null;
   bounds: { min: THREE.Vector3; max: THREE.Vector3 };
@@ -228,6 +230,11 @@ export class Viewer {
   private gizmo: TransformControls;
   private toolMode: ToolMode | 'SELECT' = 'SELECT';
   private dragState: DragState | null = null;
+  /** Xoay/zoom bằng tay và nút bấm: rút dần theo khung hình thay vì nhảy từng bước. */
+  private readonly smoothModelYaw = new SmoothDelta();
+  private readonly smoothOrbitYaw = new SmoothDelta();
+  private readonly smoothOrbitPitch = new SmoothDelta();
+  private readonly smoothZoom = new SmoothDelta();
   private pendingClick: { x: number; y: number } | null = null;
   private ghost: THREE.Mesh | null = null;
   private tickHandlers = new Set<(dt: number) => void>();
@@ -256,6 +263,8 @@ export class Viewer {
     movedPx: number;
     startPos: THREE.Vector3;
     moved: THREE.Vector3;
+    /** Điểm mô hình đang trượt tới (đã kẹp trong giới hạn di chuyển). */
+    target: Vec3 | null;
   } | null = null;
   private tweens: Array<CameraTween | RotationTween> = [];
 
@@ -468,10 +477,10 @@ export class Viewer {
     return comp ? comp.group : null;
   }
 
-  /** Xoay toàn mô hình quanh trục Y (lệnh giọng nói rotate_model, Phase 4). */
+  /** Xoay toàn mô hình quanh trục Y, mượt theo khung hình (vuốt/trớn/xoay cổ tay). */
   rotateModelBy(angleRadians: number): void {
     if (!this.currentModel) return;
-    this.currentModel.root.rotation.y += angleRadians;
+    this.smoothModelYaw.add(angleRadians);
   }
 
   /** Xoay một linh kiện quanh một trục (lệnh giọng nói rotate_component, Phase 4). */
@@ -541,6 +550,7 @@ export class Viewer {
 
   /** Khôi phục trạng thái camera đã lưu (thoát trình chiếu về đúng góc nhìn cũ). */
   setCameraState(state: { position: Vec3; target: Vec3 }): void {
+    this.cancelSmoothCamera();
     this.camera.position.set(state.position[0], state.position[1], state.position[2]);
     this.controls.target.set(state.target[0], state.target[1], state.target[2]);
     this.controls.update();
@@ -550,6 +560,8 @@ export class Viewer {
   stopModelMotion(): void {
     for (const tween of this.tweens) tween.resolve();
     this.tweens = [];
+    this.smoothModelYaw.cancel();
+    this.cancelSmoothCamera();
   }
 
   /** True khi đang có tween xoay mô hình chạy (dùng cho lệnh "Dừng lại" — Phase 10). */
@@ -623,6 +635,8 @@ export class Viewer {
   }
 
   private cancelTweensOfKind(kind: 'camera' | 'rotation'): void {
+    if (kind === 'camera') this.cancelSmoothCamera();
+    else this.smoothModelYaw.cancel();
     const kept: Array<CameraTween | RotationTween> = [];
     for (const tween of this.tweens) {
       if (tween.kind === kind) tween.resolve();
@@ -727,6 +741,7 @@ export class Viewer {
   }
 
   resetView(): void {
+    this.cancelSmoothCamera();
     this.controls.maxPolarAngle = Math.PI * 0.48;
     this.camera.position.copy(HOME_POSITION);
     this.controls.target.copy(HOME_TARGET);
@@ -735,10 +750,7 @@ export class Viewer {
 
   /** Xoay camera quanh trục Y qua tâm nhìn (lệnh MOVE_LEFT / MOVE_RIGHT). */
   orbitCamera(angleRadians: number): void {
-    const offset = this.camera.position.clone().sub(this.controls.target);
-    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), angleRadians);
-    this.camera.position.copy(this.controls.target).add(offset);
-    this.controls.update();
+    this.smoothOrbitYaw.add(angleRadians);
   }
 
   /**
@@ -747,7 +759,37 @@ export class Viewer {
    * của OrbitControls; vượt giới hạn thì không đổi gì.
    */
   orbitCameraVertical(angleRadians: number): void {
+    this.smoothOrbitPitch.add(angleRadians);
+  }
+
+  private cancelSmoothCamera(): void {
+    this.smoothOrbitYaw.cancel();
+    this.smoothOrbitPitch.cancel();
+    this.smoothZoom.cancel();
+  }
+
+  /** Áp phần xoay/zoom của khung hình này (controls.update() chạy sau đó trong animate). */
+  private updateSmoothMotion(dt: number): void {
+    const modelYaw = this.smoothModelYaw.step(dt);
+    if (this.currentModel) this.currentModel.root.rotation.y += modelYaw;
+
+    const yaw = this.smoothOrbitYaw.step(dt);
+    const pitch = this.smoothOrbitPitch.step(dt);
+    const zoom = this.smoothZoom.step(dt);
+    if (yaw === 0 && pitch === 0 && zoom === 0) return;
     const offset = this.camera.position.clone().sub(this.controls.target);
+    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    if (pitch !== 0) this.tiltOffset(offset, pitch);
+    if (zoom !== 0) {
+      const wanted = offset.length() * Math.exp(zoom);
+      const len = THREE.MathUtils.clamp(wanted, this.controls.minDistance, this.controls.maxDistance);
+      if (len !== wanted) this.smoothZoom.cancel();
+      offset.setLength(len);
+    }
+    this.camera.position.copy(this.controls.target).add(offset);
+  }
+
+  private tiltOffset(offset: THREE.Vector3, angleRadians: number): void {
     const len = offset.length();
     if (len === 0) return;
     const right = new THREE.Vector3().crossVectors(
@@ -758,9 +800,11 @@ export class Viewer {
     right.normalize();
     const next = offset.clone().applyAxisAngle(right, angleRadians);
     const polar = Math.acos(THREE.MathUtils.clamp(next.y / len, -1, 1));
-    if (polar < 0.08 || polar > this.controls.maxPolarAngle) return;
-    this.camera.position.copy(this.controls.target).add(next);
-    this.controls.update();
+    if (polar < 0.08 || polar > this.controls.maxPolarAngle) {
+      this.smoothOrbitPitch.cancel();
+      return;
+    }
+    offset.copy(next);
   }
 
   /**
@@ -904,17 +948,13 @@ export class Viewer {
 
   /** Phóng to / thu nhỏ theo hệ số (factor < 1: lại gần; > 1: ra xa). */
   zoomBy(factor: number): void {
-    const offset = this.camera.position.clone().sub(this.controls.target);
-    offset.multiplyScalar(factor);
-    const len = offset.length();
-    if (len < this.controls.minDistance || len > this.controls.maxDistance) return;
-    this.camera.position.copy(this.controls.target).add(offset);
-    this.controls.update();
+    if (factor > 0) this.smoothZoom.add(Math.log(factor));
   }
 
   /** Chuyển góc nhìn đặt sẵn trước/sau/trái/phải/trên/dưới (theo khung model hiện tại). */
   setViewPreset(preset: ViewPreset): void {
     if (!this.currentModel) return;
+    this.cancelSmoothCamera();
     const box = new THREE.Box3().setFromObject(this.currentModel.root);
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
@@ -958,6 +998,7 @@ export class Viewer {
     const dist = Math.max(2.5, Math.max(size.x, size.y, size.z) * 2.4);
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
     if (dir.lengthSq() === 0) dir.set(0, 0.4, 1).normalize();
+    this.cancelSmoothCamera();
     this.controls.target.copy(center);
     this.camera.position.copy(center).add(dir.multiplyScalar(dist));
     this.controls.update();
@@ -1197,6 +1238,7 @@ export class Viewer {
         movedPx: 0,
         startPos: this.currentModel.root.position.clone(),
         moved: new THREE.Vector3(),
+        target: null,
       };
       this.controls.enabled = false;
       return;
@@ -1228,7 +1270,7 @@ export class Viewer {
         drag.startPos.y + drag.moved.y,
         drag.startPos.z + drag.moved.z,
       ];
-      this.setModelPosition(next);
+      drag.target = clampToBounds(next, MODEL_MOVE_BOUNDS).position;
       return;
     }
     if (!this.dragState) return;
@@ -1266,6 +1308,7 @@ export class Viewer {
     if (this.modelDrag) {
       const drag = this.modelDrag;
       this.modelDrag = null;
+      if (drag.target) this.setModelPosition(drag.target); // thả ở đâu đứng đúng ở đó
       this.controls.enabled = true;
       if (drag.movedPx < 5) {
         const componentId = this.pickComponent(event);
@@ -1363,6 +1406,7 @@ export class Viewer {
     const comp = this.currentModel.components.find((c) => c.spec.id === state.componentId);
     if (!comp) return;
     const mode = state.gesture ? 'MOVE' : this.toolMode;
+    let previous: THREE.Vector3 | null = null;
     if (mode === 'ROTATE') {
       // Chế độ Xoay: kéo ngang xoay quanh trục Y.
       comp.group.rotation.y += dxPx * 0.01;
@@ -1392,6 +1436,9 @@ export class Viewer {
           state.target = clamped;
           return;
         }
+        // Kéo chuột: đánh giá snap + lực hút tại đúng điểm con trỏ, linh kiện
+        // trượt tới đó trong updateMouseDrag.
+        previous = comp.group.position.clone();
         comp.group.position.copy(clamped);
       }
     }
@@ -1409,6 +1456,21 @@ export class Viewer {
       state.lastEvaluation = this.evaluateCurrentDrag(state.componentId, comp.group);
     }
     this.updateMagneticVisuals(state.componentId, state.lastEvaluation);
+    if (previous) {
+      state.target = comp.group.position.clone();
+      comp.group.position.copy(previous);
+    }
+  }
+
+  /** Linh kiện / cả mô hình đang kéo bằng chuột trượt về điểm con trỏ mỗi khung hình. */
+  private updateMouseDrag(dt: number): void {
+    const k = followFactor(MOUSE_FOLLOW_RATE, dt);
+    if (this.modelDrag?.target && this.currentModel) {
+      this.currentModel.root.position.lerp(new THREE.Vector3(...this.modelDrag.target), k);
+    }
+    const state = this.dragState;
+    if (!state?.target || state.gesture) return;
+    this.getComponentGroup(state.componentId)?.position.lerp(state.target, k);
   }
 
   /**
@@ -1446,6 +1508,8 @@ export class Viewer {
 
   /** Thả linh kiện: khôi phục controls/ghost/highlight, báo AppShell đánh giá snap. */
   private endDrag(state: DragState): void {
+    // Chuột: thả ở đâu đứng đúng ở đó, không để phần trượt còn lại làm lệch snap.
+    if (!state.gesture && state.target) this.getComponentGroup(state.componentId)?.position.copy(state.target);
     // Phase 16 — đánh giá cuối theo vị trí thật lúc thả (nội suy có thể chưa
     // chạm đích tay; snap quyết định theo nơi linh kiện đang đứng).
     // Phase 19 — thả trong vùng hút là tự lắp (releaseSnapEvaluation).
@@ -1904,6 +1968,8 @@ export class Viewer {
     this.animationId = requestAnimationFrame(this.animate);
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.tickHandlers.forEach((handler) => handler(dt));
+    this.updateSmoothMotion(dt);
+    this.updateMouseDrag(dt);
     this.updateGestureDrag(dt);
     this.updateSnapPulse(dt);
     // Phase 19 — ghost đích nhấp nháy nhẹ khi đang kéo để mắt bắt đúng chỗ
