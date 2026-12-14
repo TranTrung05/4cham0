@@ -37,6 +37,26 @@ import type { ComponentSpec, Vec3 } from '../core/types';
 /** Phase 19: nới ngưỡng hút 0,58 → 0,9 để lắp dễ (gần đích là tính lắp). */
 export const SNAP_DISTANCE = 0.9;
 
+/** Đích khác phải gần hơn 60% khoảng cách tới đích của mình mới tính là kéo nhầm chỗ. */
+export const WRONG_TARGET_RATIO = 0.6;
+/** Trong khoảng này thì luôn tính là đang ở đúng đích của mình. */
+export const OWN_TARGET_RADIUS = 0.2;
+
+/**
+ * Vùng hút chỉ phủ tối đa 60% quãng đường từ vị trí tách lớp về đích. Thiếu giới hạn
+ * này, linh kiện tách ra gần đích đã nằm sẵn trong vùng hút và chỉ nhích nhẹ là tự lắp.
+ */
+export const SCATTER_REACH_RATIO = 0.6;
+export const MIN_REACH = 0.35;
+
+/** Bán kính hút/lắp lớn nhất cho phép của một linh kiện, không vượt quá `limit`. */
+export function reachOf(spec: ComponentSpec, limit: number): number {
+  const travel = distance3(spec.scatteredPosition, spec.position);
+  // Linh kiện nền không rời chỗ khi tách lớp nên không cần giới hạn.
+  if (travel < 0.01) return limit;
+  return Math.min(limit, Math.max(MIN_REACH, travel * SCATTER_REACH_RATIO));
+}
+
 /** Sai lệch góc xoay tối đa vẫn cho snap (0,7 rad ≈ 40°). */
 /** Phase 19: nới dung sai góc 0,7 → 1,05 rad (~60°), thả gần đích tự căn hướng. */
 export const ORIENTATION_TOLERANCE_RAD = 1.05;
@@ -200,7 +220,11 @@ export function evaluateSnap(
   }
 
   // Kéo tới gần đích của linh kiện KHÁC → sai vị trí / sai loại: cảnh báo, không gắn.
-  if (nearest.id !== dragged.id && nearestDist < SNAP_DISTANCE) {
+  // Hai đích sát nhau (SSD nằm ngay trên mainboard) thì không thể đòi đích của mình phải
+  // gần nhất: chỉ báo sai khi đích khác gần hơn hẳn và linh kiện chưa sát đích của nó.
+  const clearlyElsewhere =
+    nearestDist < base.distance * WRONG_TARGET_RATIO && base.distance > OWN_TARGET_RADIUS;
+  if (nearest.id !== dragged.id && nearestDist < SNAP_DISTANCE && clearlyElsewhere) {
     return {
       ...base,
       status: 'wrong-target',
@@ -213,7 +237,7 @@ export function evaluateSnap(
   }
 
   // Chưa gần đích nào.
-  if (base.distance >= SNAP_DISTANCE) {
+  if (base.distance >= reachOf(dragged, SNAP_DISTANCE)) {
     return { ...base, status: 'none', reason: '' };
   }
 

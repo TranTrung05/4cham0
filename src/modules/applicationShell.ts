@@ -43,6 +43,7 @@ import { GesturePanel } from './gesturePanel';
 import { HAND_SIGNAL_NONE, type HandSignal } from './handSignal';
 import { GestureRecognition } from './gestureRecognition';
 import { BoothGame } from './boothGame';
+import { GameCameraSession } from './boothGameCamera';
 import { HolographicRendering } from './holographicRendering';
 import { ModelLibraryPanel } from './modelLibrary';
 import { ModelMovementController, type MoveDirection } from './modelMovement';
@@ -463,30 +464,19 @@ export class AppShell {
     // Phase 18 — trò chơi gian hàng: nút nổi + phím G + hash #game.
     // Mở game thì bật camera nếu chưa chạy để khách giơ tay là chơi;
     // chuột vẫn lái được khi camera lỗi/tắt trong Cài đặt.
+    // Mở game là hành động chủ động nên bật camera trực tiếp, KHÔNG qua cổng
+    // settings.gestureEnabled; đóng game thì tắt lại nếu camera do game bật.
+    const gameCamera = new GameCameraSession(this.gestureEngine, {
+      onStatus: (text) => this.boothGame.setCameraStatus(text),
+      onError: (reason) => showToast(reason, 'warn'),
+      onStopped: () => {
+        this.gestureActions.reset();
+        this.resetGestureDwell();
+      },
+    });
     this.boothGame = new BoothGame({
-      onOpen: () => {
-        // Phase 18.1 — mở game là hành động chủ động của người dùng: bật
-        // camera trực tiếp, KHÔNG qua cổng settings.gestureEnabled của demo
-        // chính (trước đây cử chỉ tắt trong Cài đặt thì game mở mà camera
-        // không chạy, toast cảnh báo nằm sau overlay game nên không thấy).
-        this.gestureEngine.setGameMode(true);
-        if (!this.gestureEngine.isRunning() || this.gestureEngine.isDemo()) {
-          void this.gestureEngine.startCamera().then((result) => {
-            this.boothGame.setCameraStatus(
-              result.ok
-                ? 'Camera đã chạy — đưa tay vào khung để chơi'
-                : `Không mở được camera: ${result.reason}`,
-            );
-            if (!result.ok) showToast(result.reason, 'warn');
-          });
-        } else {
-          this.boothGame.setCameraStatus('Camera đã chạy — đưa tay vào khung để chơi');
-        }
-      },
-      onClose: () => {
-        // Khôi phục ngưỡng nhận diện của demo lắp ghép chính.
-        this.gestureEngine.setGameMode(false);
-      },
+      onOpen: () => void gameCamera.open(),
+      onClose: () => gameCamera.close(),
       // Phase 18.2 — HUD debug độ trễ tay trong game.
       getDebugText: () => {
         const st = this.gestureEngine.getDetectStats();

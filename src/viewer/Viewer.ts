@@ -71,6 +71,7 @@ import {
 } from '../modules/magneticSnap';
 import type { PartLook } from '../core/partBuilder';
 import { robotWavePose } from '../models/robot';
+import { isGizmoHandleActive } from './gizmoPointer';
 import { LabEnvironment } from './LabEnvironment';
 
 export interface ViewerEvents {
@@ -1178,7 +1179,7 @@ export class Viewer {
     if (event.button !== 0 || !this.currentModel) return;
     if (this.gizmoDragging || this.gizmo.dragging) return;
     if (this.dragState?.gesture) return; // Đang kéo bằng cử chỉ — chuột không giành.
-    if (this.isPointerOnGizmo(event)) return;
+    if (isGizmoHandleActive(this.gizmo)) return;
     this.pendingClick = { x: event.clientX, y: event.clientY };
     const componentId = this.pickComponent(event);
     if (!componentId) {
@@ -1498,17 +1499,6 @@ export class Viewer {
     this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
     const point = new THREE.Vector3();
     return this.raycaster.ray.intersectPlane(plane, point) ? point : null;
-  }
-
-  /** true khi con trỏ đang ở trên gizmo TransformControls (để gizmo xử lý). */
-  private isPointerOnGizmo(event: PointerEvent): boolean {
-    if (!this.gizmo.getHelper().visible) return false;
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const ny = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
-    const hits = this.raycaster.intersectObject(this.gizmo.getHelper(), true);
-    return hits.length > 0;
   }
 
   /**

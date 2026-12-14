@@ -14,10 +14,12 @@ import {
   CATCH_RADIUS,
   TANK_Y,
   FISH_NAMES_VI,
+  isOpenGameKey,
   type BoothFish,
   type BoothGameEvent,
   type FishKind,
 } from './boothGameLogic';
+import { disposeObject, markShared } from '../core/disposeObject';
 import type { GestureFrameResult } from './gestureRecognition';
 
 export interface BoothGameOptions {
@@ -65,7 +67,7 @@ interface FishMesh {
 const GEO_CACHE = new Map<string, THREE.BufferGeometry>();
 function cachedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
   let g = GEO_CACHE.get(key);
-  if (!g) { g = make(); GEO_CACHE.set(key, g); }
+  if (!g) { g = markShared(make()); GEO_CACHE.set(key, g); }
   return g;
 }
 const TEX_CACHE = new Map<string, THREE.Texture>();
@@ -266,7 +268,7 @@ export class BoothGame {
       <div data-hud="hint" style="position:absolute;left:0;right:0;bottom:28px;text-align:center;font-size:21px;opacity:.95;text-shadow:0 0 10px #000"></div>
       <div data-hud="status" style="position:absolute;top:74px;left:50%;transform:translateX(-50%);font-size:19px;font-weight:600;padding:7px 18px;border-radius:999px;background:rgba(0,0,0,.82);border:1px solid rgba(255,211,77,.8);color:#ffe9a8;text-shadow:0 0 8px #000;white-space:nowrap"></div>
       <div data-hud="guide" style="position:absolute;left:6%;right:6%;top:10%;bottom:10%;border:3px dashed rgba(0,229,255,.75);border-radius:28px;pointer-events:none;display:none">
-        <div style="position:absolute;left:0;right:0;bottom:-42px;text-align:center;font-size:20px;font-weight:600;color:#c8fbff;text-shadow:0 0 10px #000">Đưa tay vào khung này, cách camera 40-60cm</div>
+        <div style="position:absolute;left:0;right:0;bottom:14px;text-align:center;font-size:20px;font-weight:600;color:#c8fbff;text-shadow:0 0 10px #000">Đưa tay vào khung này, cách camera 40-60cm</div>
       </div>
       <div data-hud="debug" style="position:absolute;bottom:16px;left:16px;font-size:14px;opacity:.75;text-shadow:0 0 8px #000;pointer-events:none"></div>
       <div style="position:absolute;bottom:16px;right:16px;display:flex;gap:8px">
@@ -300,7 +302,7 @@ export class BoothGame {
       else this.doCatch();
     });
     window.addEventListener('keydown', (e) => {
-      if (!this.open_ && (e.key === 'g' || e.key === 'G')) this.open();
+      if (!this.open_ && isOpenGameKey(e)) this.open();
       else if (this.open_ && e.key === 'Escape') this.close();
       else if (this.open_ && (e.key === 'm' || e.key === 'M')) this.toggleMirror();
     });
@@ -338,6 +340,7 @@ export class BoothGame {
   }
 
   close(): void {
+    if (!this.open_) return;
     this.open_ = false;
     this.opts.onClose?.();
     this.overlay.style.display = 'none';
@@ -932,6 +935,12 @@ export class BoothGame {
   }
 
 
+  /** Gỡ khỏi bể và trả bộ nhớ GPU (cá bị bắt, chùm bong bóng đã tan). */
+  private discard(object: THREE.Object3D): void {
+    this.scene.remove(object);
+    disposeObject(object);
+  }
+
   private burst(x: number, y: number, z: number, color: number): void {
     const n = 70;
     const pos = new Float32Array(n * 3);
@@ -954,15 +963,16 @@ export class BoothGame {
     this.bursts.push({ points, vel, life: 0.9 });
   }
 
-  private floater(text: string, x: number, y: number): void {
+  private floater(text: string, x: number, y: number, z: number): void {
     const el = document.createElement('div');
     el.textContent = text;
     el.style.cssText =
       'position:absolute;font-size:34px;font-weight:700;color:#ffe98a;' +
       'text-shadow:0 0 14px #ffb300;pointer-events:none;transform:translate(-50%,-50%)';
-    // Chiếu tọa độ bể sang màn hình gần đúng cho chữ điểm bay lên.
-    el.style.left = `${50 + x * 9}%`;
-    el.style.top = `${46 - y * 13}%`;
+    // Chiếu qua camera để chữ hiện đúng chỗ con vật; lật gương chỉ lật canvas nên tự đổi chiều.
+    const ndc = new THREE.Vector3(x, y, z).project(this.camera);
+    el.style.left = `${50 + (this.mirrored ? -ndc.x : ndc.x) * 50}%`;
+    el.style.top = `${50 - ndc.y * 50}%`;
     this.overlay.appendChild(el);
     this.floaters.push({ el, life: 1 });
   }
@@ -989,7 +999,7 @@ export class BoothGame {
     for (const ev of events) {
       if (ev.type === 'caught' && ev.x !== undefined && ev.y !== undefined) {
         this.burst(ev.x, ev.y, ev.z ?? NET_Z, ev.kind ? FISH_COLORS[ev.kind] : 0x7fd4e6);
-        this.floater(`+${ev.points ?? 1} ${ev.kind ? FISH_NAMES_VI[ev.kind] : ''}`, ev.x, ev.y);
+        this.floater(`+${ev.points ?? 1} ${ev.kind ? FISH_NAMES_VI[ev.kind] : ''}`, ev.x, ev.y, ev.z ?? NET_Z);
         this.pop(700 + (ev.points ?? 1) * 130, 0.14);
       } else if (ev.type === 'finished') {
         this.burst(0, 0.6, NET_Z, 0xe8c877);
@@ -1027,7 +1037,7 @@ export class BoothGame {
       alive.add(fish.id);
       let fm = this.fishMeshes.get(fish.id);
       if (!fm || fm.kind !== fish.kind) {
-        if (fm) this.scene.remove(fm.group);
+        if (fm) this.discard(fm.group);
         fm = this.makeCreature(fish);
         this.fishMeshes.set(fish.id, fm);
         this.scene.add(fm.group);
@@ -1088,7 +1098,7 @@ export class BoothGame {
     }
     for (const [id, fm] of this.fishMeshes) {
       if (!alive.has(id)) {
-        this.scene.remove(fm.group);
+        this.discard(fm.group);
         this.fishMeshes.delete(id);
       }
     }
@@ -1115,7 +1125,7 @@ export class BoothGame {
       for (let i = 0; i < arr.length; i++) arr[i] += b.vel[i] * dt;
       attr.needsUpdate = true;
       (b.points.material as THREE.PointsMaterial).opacity = Math.max(0, b.life / 0.9);
-      if (b.life <= 0) this.scene.remove(b.points);
+      if (b.life <= 0) this.discard(b.points);
     }
     this.bursts = this.bursts.filter((b) => b.life > 0);
     for (const f of this.floaters) {

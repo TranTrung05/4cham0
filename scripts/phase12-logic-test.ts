@@ -84,7 +84,12 @@ if (trainSpecs.length !== 13) throw new Error(`Kỳ vọng tàu có 13 linh ki�
 // Linh kiện tàu có đối tác nối (để test socket tương thích) — lấy linh kiện đầu tiên có partner.
 const foundDragged = trainSpecs.find((s) => s.compatibleWith.length > 0);
 if (!foundDragged) throw new Error('Không tìm thấy linh kiện tàu nào có compatibleWith');
-const dragged: ComponentSpec = foundDragged;
+// Đặt vị trí tách lớp đủ xa để linh kiện dùng trọn bán kính hút 1,6 (giới hạn theo quãng
+// đường tách lớp được kiểm ở Phase 20).
+const dragged: ComponentSpec = {
+  ...foundDragged,
+  scatteredPosition: [foundDragged.position[0], foundDragged.position[1] + 3, foundDragged.position[2]],
+};
 const allAssembled = new Set(trainSpecs.map((s) => s.id));
 
 async function main(): Promise<void> {

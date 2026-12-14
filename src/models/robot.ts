@@ -113,7 +113,7 @@ export const ROBOT_SPECS: ComponentSpec[] = [
     aliases: ['thân', 'thân robot', 'ngực', 'lồng ngực'],
     description: 'Thân trên chứa máy tính điều khiển và cảm biến thăng bằng, là nơi gắn đầu, hai tay và khối nguồn.',
     position: [0, 1.95, 0], rotation: [0, 0, 0], scale: 1,
-    scatteredPosition: [0, 2.05, 0], scatteredRotationY: 0,
+    scatteredPosition: [0, 2.05, 0.6], scatteredRotationY: 0,
     connectors: [
       connector('torso-pelvis', 'waist-joint', [0, -0.36, 0], ['robot-pelvis'], 'Khớp eo'),
       connector('torso-head', 'neck-joint', [0, 0.5, 0], ['robot-head'], 'Khớp cổ'),

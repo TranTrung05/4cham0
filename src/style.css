@@ -602,7 +602,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #toast-root {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: 72px; /* chừa chỗ cho nút “Trò chơi gian hàng” */
   display: flex;
   flex-direction: column;
   gap: 8px;

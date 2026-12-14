@@ -767,6 +767,7 @@ const CAMERA_TIMEOUT_MS = 15000;
  * dự đoán vị trí để bù trễ suy luận. Đóng game khôi phục cấu hình demo chính.
  */
 export const GAME_NUM_HANDS = 1;
+export const GAME_CONFIDENCE = 0.45;
 export const GAME_CAMERA_WIDTH = 640;
 export const GAME_CAMERA_HEIGHT = 480;
 export const GAME_POINTER_MIN_CUTOFF_HZ = 4.0; // demo chính 1,5 Hz
@@ -817,6 +818,8 @@ export class GestureRecognition {
   private primaryHandedness: 'left' | 'right' | null = null;
   /** Phase 18.1 — chế độ game gian hàng: ngưỡng nhận diện nhạy hơn demo chính. */
   private gameMode = false;
+  /** Ngưỡng tin cậy người dùng chọn trong Cài đặt — đóng game phải trả về đúng số này. */
+  private userConfidence = DEFAULT_GESTURE_CLASSIFIER_CONFIG.confidenceThreshold;
   /**
    * Phase 16 — One-Euro áp lên con trỏ CUỐI CÙNG ở tầng engine, cho cả hai
    * backend WASM lẫn TS (WASM biên dịch sẵn không đổi được hệ số EMA nội bộ
@@ -890,20 +893,21 @@ export class GestureRecognition {
   }
 
   updateConfig(patch: Partial<GestureClassifierConfig>): void {
-    this.classifier.updateConfig(patch);
+    if (patch.confidenceThreshold !== undefined) this.userConfidence = patch.confidenceThreshold;
+    this.classifier.updateConfig(this.gameMode ? { ...patch, confidenceThreshold: GAME_CONFIDENCE } : patch);
   }
 
   /**
    * Phase 18.1 — chế độ game gian hàng (khách phổ thông, tay chập chờn):
    * hạ ngưỡng MediaPipe 0.5 -> 0.38 qua setOptions, ngưỡng tin cậy cử chỉ
-   * classifier 0.6 -> 0.45, lọc tay trong khung 70% -> 45%. Tắt game thì
+   * classifier -> 0.45, lọc tay trong khung 70% -> 45%. Tắt game thì
    * khôi phục đúng ngưỡng demo lắp ghép chính. WASM pipeline có ngưỡng nội
    * bộ riêng không đổi được, nhưng pointer/lọc tay vẫn được nới ở tầng này.
    */
   setGameMode(on: boolean): void {
     if (this.gameMode === on) return;
     this.gameMode = on;
-    this.classifier.updateConfig({ confidenceThreshold: on ? 0.45 : 0.6 });
+    this.classifier.updateConfig({ confidenceThreshold: on ? GAME_CONFIDENCE : this.userConfidence });
     this.gamePointerFilter.reset();
     this.gamePrevPointer = null;
     this.applyGameResolution(on);

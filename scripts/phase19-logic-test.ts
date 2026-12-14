@@ -50,7 +50,7 @@ function spec(id: string, position: Vec3, partner: string): ComponentSpec {
     position,
     rotation: [0, 0, 0],
     scale: 1,
-    scatteredPosition: [position[0], position[1], position[2] + 1.2],
+    scatteredPosition: [position[0], position[1], position[2] + 2.7], // đủ xa để dùng trọn bán kính 1,6
     scatteredRotationY: 0,
     connectors: [
       { id: `${id}-c`, type: 'joint', position: [0, 0, 0], compatibleWith: [partner], description: '' },
@@ -110,7 +110,7 @@ function main(): void {
   const part = spec('part', [2, 1, 0], 'base');
   const specs = [base, part];
   const assembled = new Set<string>(['base']);
-  // Vị trí tách lớp: đúng XY của đích, lệch sâu +1,2 (ra gần người xem).
+  // Đang kéo dở: đúng XY của đích, còn lệch sâu +1,2 (ra gần người xem).
   const scattered: Vec3 = [2, 1, 1.2];
   const evalScattered = evaluateSnap(part, scattered, [0, 0, 0], specs, assembled);
   check('lệch sâu 1,2 dù thẳng hàng XY: không snap', evalScattered.status === 'none');

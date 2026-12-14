@@ -73,6 +73,22 @@ const INITIAL_KINDS: FishKind[] = [
   'normal', 'normal', 'normal', 'normal',
 ];
 
+/** Phần của KeyboardEvent cần để quyết định mở game (test được không cần DOM). */
+export interface OpenKeyEvent {
+  key: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+  target: unknown;
+}
+
+/** Phím G mở game, trừ khi đang gõ chữ hoặc là tổ hợp phím của trình duyệt (Ctrl+G…). */
+export function isOpenGameKey(event: OpenKeyEvent): boolean {
+  if (event.key.toLowerCase() !== 'g' || event.ctrlKey || event.altKey || event.metaKey) return false;
+  const target = event.target as { tagName?: string; isContentEditable?: boolean } | null;
+  return !target?.isContentEditable && !['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '');
+}
+
 export class BoothGameLogic {
   state: BoothGameState = 'attract';
   score = 0;
