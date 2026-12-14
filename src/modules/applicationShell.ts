@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Application Shell (module 1/18) — điểm nối 18 module (thật, Phase 6).
  * Khởi tạo theo thứ tự: Settings → Model Library → Component Registry → Validation →
  * Command Bus → Viewer (bloom/quét/chạy + kéo/thả/Smart Snap/TransformControls) →
@@ -42,6 +42,7 @@ import { GestureGuideModal } from './gestureGuide';
 import { GesturePanel } from './gesturePanel';
 import { HAND_SIGNAL_NONE, type HandSignal } from './handSignal';
 import { GestureRecognition } from './gestureRecognition';
+import { BoothGame } from './boothGame';
 import { HolographicRendering } from './holographicRendering';
 import { ModelLibraryPanel } from './modelLibrary';
 import { ModelMovementController, type MoveDirection } from './modelMovement';
@@ -128,6 +129,8 @@ export class AppShell {
   private gestureEngine: GestureRecognition;
   private gesturePanel: GesturePanel;
   private gestureActions: GestureActionController;
+  /** Phase 18 — trò chơi gian hàng (chế độ riêng, không đụng demo lắp ghép). */
+  private boothGame!: BoothGame;
   /** Phase 10 — Modal hướng dẫn cử chỉ tay (mở từ nút ? trong 3D view + Cài đặt). */
   private gestureGuide: GestureGuideModal;
   /** Phase 10 — khung preview cử chỉ đang phóng to (xem skeleton rõ hơn khi demo). */
@@ -379,7 +382,13 @@ export class AppShell {
         // Phase 14 — cổng giữ-tay-2-giây nằm trong GestureActionController
         // (AppShell bật dwellEnabled): đang khóa thì handleFrame tự bỏ qua
         // MỌI cử chỉ, không ra lệnh gì. Tay giả lập cũng qua cổng này như tay thật.
-        this.gestureActions.handleFrame(result, hands, isDemo, nowMs);
+        // Phase 18 — game gian hàng đang mở thì frame tay đi vào game,
+        // demo lắp ghép không nhận lệnh (tránh khách chơi làm xáo mô hình).
+        if (this.boothGame?.isOpen()) {
+          this.boothGame.handleGestureFrame(result);
+        } else {
+          this.gestureActions.handleFrame(result, hands, isDemo, nowMs);
+        }
         const dwellSnap = this.gestureActions.getDwellSnapshot(nowMs);
         this.gesturePanel.setDwell(dwellSnap.state, dwellSnap.progress, dwellSnap.remainingSec);
         this.updateDwellOverlay(
@@ -451,6 +460,14 @@ export class AppShell {
     });
     el<HTMLButtonElement>('btn-gesture-help').addEventListener('click', () => this.gestureGuide.open());
     this.gesturePanel.setSettingsNote(this.settings.get());
+    // Phase 18 — trò chơi gian hàng: nút nổi + phím G + hash #game.
+    // Mở game thì bật camera nếu chưa chạy để khách giơ tay là chơi;
+    // chuột vẫn lái được khi camera lỗi/tắt trong Cài đặt.
+    this.boothGame = new BoothGame({
+      onOpen: () => {
+        if (!this.gestureEngine.isRunning()) void this.toggleGestureCamera();
+      },
+    });
     // Phase 6 — Movement: controller di chuyển mô hình/linh kiện thật (kẹp trong
     // giới hạn, phân biệt camera/mô hình/linh kiện); giọng nói move_model/
     // move_component (Phase 4) sẽ đi qua controller này.
@@ -1738,6 +1755,7 @@ export class AppShell {
 
   dispose(): void {
     this.continuousVoice.disable();
+    this.boothGame?.dispose();
     this.gestureEngine.dispose();
     this.viewer.dispose();
   }
