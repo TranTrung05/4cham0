@@ -133,14 +133,19 @@ function holoMat(color: number, opacity = 0.85, map?: THREE.Texture): THREE.Mesh
   });
 }
 const RIM_VERT = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }';
-const RIM_FRAG = 'uniform vec3 uColor; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.4); gl_FragColor = vec4(uColor, f * 0.55); }';
-function rimShell(geo: THREE.BufferGeometry, color: number, scale = 1.05): THREE.Mesh {
+// Phase 18.8 — viền xanh sáng đồng nhất cho mọi sinh vật: rim fresnel
+// xanh dương-cyan mạnh quanh thân, nhìn rõ trên nền đen khi chiếu hộp
+// phản xạ/kim tự tháp mica. Màu thân sạch dịu 18.7 giữ nguyên, chỉ viền
+// đổi sang xanh sáng (không dùng màu riêng từng loài nữa).
+const RIM_BLUE = 0x35c4ff;
+const RIM_FRAG = 'uniform vec3 uColor; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.9); gl_FragColor = vec4(uColor, f * 0.95); }';
+function rimShell(geo: THREE.BufferGeometry, _color: number, scale = 1.05): THREE.Mesh {
   const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
     vertexShader: RIM_VERT, fragmentShader: RIM_FRAG,
-    uniforms: { uColor: { value: new THREE.Color(color) } },
+    uniforms: { uColor: { value: new THREE.Color(RIM_BLUE) } },
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   }));
-  m.scale.setScalar(scale);
+  m.scale.setScalar(scale * 1.02);
   return m;
 }
 /** Thân cá bo tròn bằng lathe (đầu +X), dùng chung cho cá/mập/heo với tỉ lệ khác. */
@@ -429,7 +434,7 @@ export class BoothGame {
     const key = new THREE.DirectionalLight(0xd8fbff, 2.4);
     key.position.set(4, 7, 8);
     this.scene.add(key);
-    const rimLight = new THREE.PointLight(0xb8a8d8, 32, 40);
+    const rimLight = new THREE.PointLight(0x3fa9ff, 40, 40); // Phase 18.8: ánh viền xanh sáng
     rimLight.position.set(-7, 3, -9);
     this.scene.add(rimLight);
     const fill = new THREE.PointLight(0x5a9ab8, 26, 36);
@@ -741,7 +746,9 @@ export class BoothGame {
         new THREE.Vector3(0.12, -0.38, 0), new THREE.Vector3(0.3, -0.56, 0),
         new THREE.Vector3(0.46, -0.52, 0), new THREE.Vector3(0.44, -0.36, 0),
       ]);
-      body.add(new THREE.Mesh(new THREE.TubeGeometry(spineCurve, 28, 0.15, 10), holoMat(color, 0.88, stripesTex())));
+      const spineGeo = new THREE.TubeGeometry(spineCurve, 28, 0.15, 10);
+      body.add(new THREE.Mesh(spineGeo, holoMat(color, 0.88, stripesTex())));
+      body.add(rimShell(spineGeo, color, 1.12)); // viền xanh sáng quanh thân ống
       for (let i = 1; i <= 6; i++) {
         const pt = spineCurve.getPoint(i / 8);
         const ring = add(cachedGeo('horseRing', () => new THREE.TorusGeometry(0.155, 0.02, 6, 18)),
@@ -844,6 +851,10 @@ export class BoothGame {
         limbs.push(wing);
       }
       add(sphere(0.36, 18, 12), 0.12, 0.04, 0, 1.55, 0.42, 0.95, holoMat(color, 0.9, spotsTex()));
+      const rayRim = rimShell(sphere(0.36, 18, 12), color, 1.04);
+      rayRim.position.set(0.12, 0.04, 0);
+      rayRim.scale.set(1.6, 0.46, 1.0);
+      body.add(rayRim); // viền xanh sáng quanh đĩa thân
       add(sphere(0.3, 16, 11), 0.12, -0.06, 0, 1.4, 0.34, 0.85, holoMat(0xeceaf2, 0.65)); // bụng sáng
       eyes(0.55, 0.16, 0.17, 0.042);
       tail.position.set(-0.48, 0, 0);
