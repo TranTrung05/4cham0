@@ -34,11 +34,14 @@ const FISH_COLORS: Record<FishKind, number> = {
   normal: 0x00e5ff,
   gold: 0xffd34d,
   big: 0xff6ad5,
-  lion: 0xffa726,
-  bird: 0x4dd0ff,
   turtle: 0x4dff88,
-  butterfly: 0xc77dff,
   dolphin: 0x38b6ff,
+  shark: 0x9fd8ff,
+  octopus: 0xff5c7a,
+  jellyfish: 0xff9de2,
+  seahorse: 0xffb84d,
+  crab: 0xff7043,
+  stingray: 0xb388ff,
 };
 const NORMAL_PALETTE = [0x00e5ff, 0x4dff88, 0xff8a5c, 0x7d9bff, 0x00ffcc, 0xff5c7a];
 
@@ -46,7 +49,7 @@ interface FishMesh {
   group: THREE.Group;
   tail: THREE.Group;
   kind: FishKind;
-  /** Cánh (chim/bướm), chân (sư tử), vây chèo (rùa) — hoạt họa theo loài. */
+  /** Tua (bạch tuộc/sứa), càng+chân (cua), cánh (cá đuối), vây chèo (rùa) — hoạt họa theo loài. */
   limbs: THREE.Object3D[];
 }
 
@@ -285,7 +288,7 @@ export class BoothGame {
 
     // Phase 18.3 — nền đen tuyệt đối: không mặt nước/tia sáng/sàn xanh,
     // chỉ vật phát sáng hiện lơ lửng trong hộp phản xạ. Một vòng sáng mờ
-    // ở đáy làm "mặt đất" cho sư tử đi, san hô/rong giữ dạng phát sáng.
+    // ở đáy làm "mặt đất" cho cua đi, san hô/rong giữ dạng phát sáng.
     const groundRing = new THREE.Mesh(
       new THREE.TorusGeometry(6.6, 0.035, 8, 80),
       new THREE.MeshBasicMaterial({ color: 0x1de9b6, transparent: true, opacity: 0.5 }),
@@ -406,7 +409,8 @@ export class BoothGame {
   }
 
 
-  /** Phase 18.3 — dựng sinh vật đa dạng hệ sinh thái, wireframe phát sáng. */
+  /** Phase 18.4 — hệ sinh thái dưới nước: cá mập, bạch tuộc, sứa, cá ngựa,
+   * cua, cá đuối, rùa, cá heo — wireframe phát sáng trên nền đen hologram. */
   private makeCreature(fish: BoothFish): FishMesh {
     if (fish.kind === 'normal' || fish.kind === 'gold' || fish.kind === 'big') {
       return this.makeFish(fish);
@@ -426,79 +430,181 @@ export class BoothGame {
       group.add(m);
       return m;
     };
+    const eyes = (x: number, y: number, dz: number, r = 0.045): void => {
+      for (const side of [-1, 1]) {
+        add(new THREE.SphereGeometry(r, 8, 8), x, y, side * dz, 1, 1, 1, solid(0xffffff));
+      }
+    };
 
-    if (fish.kind === 'lion') {
-      // Thân ngang + đầu + bờm xù (khối đa diện lớn quanh đầu) + mõm + tai.
-      add(new THREE.SphereGeometry(0.42, 12, 9), 0, 0.12, 0, 1.6, 0.95, 0.8);
-      add(new THREE.SphereGeometry(0.42, 12, 9), 0, 0.12, 0, 1.6, 0.95, 0.8, glow);
-      const mane = add(new THREE.IcosahedronGeometry(0.46, 1), 0.72, 0.34, 0);
-      mane.material = new THREE.MeshBasicMaterial({ color: 0xff7043, wireframe: true, transparent: true, opacity: 0.95 });
-      add(new THREE.SphereGeometry(0.27, 12, 9), 0.78, 0.34, 0);
-      add(new THREE.BoxGeometry(0.26, 0.18, 0.24), 1.04, 0.24, 0); // mõm
+    if (fish.kind === 'shark') {
+      // Thân dài thuôn + mõm nhọn + vây lưng tam giác lớn + đuôi lưỡi liềm đứng.
+      add(new THREE.SphereGeometry(0.36, 14, 10), 0, 0, 0, 2.3, 0.9, 0.7);
+      add(new THREE.SphereGeometry(0.36, 14, 10), 0, 0, 0, 2.3, 0.9, 0.7, glow);
+      const snout = add(new THREE.ConeGeometry(0.24, 0.55, 10), 0.95, -0.02, 0, 1, 0.8, 0.75);
+      snout.rotation.z = -Math.PI / 2;
+      const dorsal = add(new THREE.ConeGeometry(0.24, 0.62, 4), -0.05, 0.48, 0, 1.2, 1, 0.18);
+      dorsal.rotation.z = 0.3;
+      eyes(0.72, 0.1, 0.2);
       for (const side of [-1, 1]) {
-        add(new THREE.ConeGeometry(0.09, 0.18, 5), 0.66, 0.62, side * 0.2); // tai
-        const eye = add(new THREE.SphereGeometry(0.045, 8, 8), 0.98, 0.42, side * 0.13, 1, 1, 1, solid(0xffffff));
-        void eye;
+        const fin = add(new THREE.ConeGeometry(0.16, 0.62, 4), 0.25, -0.3, side * 0.34, 1, 1, 0.2);
+        fin.rotation.x = side * 1.05;
+        limbs.push(fin);
       }
-      // 4 chân trụ, hoạt họa chạy nước kiệu.
-      for (const [lx, lz] of [[0.42, 0.22], [0.42, -0.22], [-0.45, 0.22], [-0.45, -0.22]] as const) {
-        const leg = new THREE.Group();
-        leg.position.set(lx, -0.05, lz);
-        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.62, 7), wire);
-        shin.position.y = -0.31;
-        leg.add(shin);
-        group.add(leg);
-        limbs.push(leg);
-      }
-      // Đuôi cong lên + chùm lông đầu đuôi.
-      tail.position.set(-0.66, 0.3, 0);
-      const tailRod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.75, 6), wire);
-      tailRod.position.set(-0.2, 0.22, 0);
-      tailRod.rotation.z = 0.9;
-      tail.add(tailRod);
-      const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.3, 6),
-        new THREE.MeshBasicMaterial({ color: 0xff7043, wireframe: true }));
-      tuft.position.set(-0.48, 0.52, 0);
-      tail.add(tuft);
+      tail.position.set(-0.8, 0, 0);
+      const upper = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.72, 4), wire);
+      upper.scale.set(1, 1, 0.16);
+      upper.rotation.z = 0.65;
+      upper.position.set(-0.24, 0.28, 0);
+      tail.add(upper);
+      const lower = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.45, 4), wire);
+      lower.scale.set(1, 1, 0.16);
+      lower.rotation.z = Math.PI - 0.55;
+      lower.position.set(-0.18, -0.2, 0);
+      tail.add(lower);
       group.add(tail);
-    } else if (fish.kind === 'bird') {
-      add(new THREE.SphereGeometry(0.3, 12, 9), 0, 0, 0, 1.5, 0.9, 0.8); // thân
-      add(new THREE.SphereGeometry(0.3, 12, 9), 0, 0, 0, 1.5, 0.9, 0.8, glow);
-      add(new THREE.SphereGeometry(0.19, 10, 8), 0.48, 0.16, 0); // đầu
-      const beak = add(new THREE.ConeGeometry(0.09, 0.34, 6), 0.74, 0.13, 0,
-        1, 1, 1, solid(0xffd34d));
-      beak.rotation.z = -Math.PI / 2;
+    } else if (fish.kind === 'octopus') {
+      // Đầu vòm tròn + mắt to + 8 tua uốn lượn phía dưới.
+      add(new THREE.SphereGeometry(0.42, 14, 11, 0, Math.PI * 2, 0, Math.PI * 0.72), 0, 0.18, 0, 1, 1.15, 1);
+      add(new THREE.SphereGeometry(0.42, 14, 11, 0, Math.PI * 2, 0, Math.PI * 0.72), 0, 0.18, 0, 1, 1.15, 1, glow);
+      eyes(0.3, 0.22, 0.26, 0.065);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const tentacle = new THREE.Group();
+        tentacle.position.set(Math.cos(a) * 0.3, -0.08, Math.sin(a) * 0.3);
+        const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.025, 0.72, 6), wire);
+        seg.position.y = -0.36;
+        tentacle.add(seg);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 7, 6), wire);
+        tip.position.y = -0.74;
+        tentacle.add(tip);
+        tentacle.rotation.z = Math.cos(a) * 0.35;
+        tentacle.rotation.x = -Math.sin(a) * 0.35;
+        group.add(tentacle);
+        limbs.push(tentacle);
+      }
+      tail.position.set(0, -0.2, 0);
+      group.add(tail);
+    } else if (fish.kind === 'jellyfish') {
+      // Chuông trong phát sáng + tua rủ dài đung đưa.
+      const domeMat = new THREE.MeshBasicMaterial({
+        color, wireframe: true, transparent: true, opacity: 0.85,
+      });
+      add(new THREE.SphereGeometry(0.46, 16, 11, 0, Math.PI * 2, 0, Math.PI / 2),
+        0, 0.1, 0, 1, 0.9, 1, domeMat);
+      add(new THREE.SphereGeometry(0.34, 12, 9, 0, Math.PI * 2, 0, Math.PI / 2),
+        0, 0.08, 0, 1, 0.9, 1, glow);
+      const rim = add(new THREE.TorusGeometry(0.46, 0.03, 8, 36), 0, 0.1, 0);
+      rim.rotation.x = Math.PI / 2;
+      eyes(0.34, 0.28, 0.2, 0.04);
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2;
+        const tentacle = new THREE.Group();
+        tentacle.position.set(Math.cos(a) * 0.34, 0.08, Math.sin(a) * 0.34);
+        const len = i % 2 === 0 ? 0.95 : 0.7;
+        const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.01, len, 5), wire);
+        seg.position.y = -len / 2;
+        tentacle.add(seg);
+        group.add(tentacle);
+        limbs.push(tentacle);
+      }
+      tail.position.set(0, -0.3, 0);
+      group.add(tail);
+    } else if (fish.kind === 'seahorse') {
+      // Cá ngựa đứng thẳng: đầu gập góc, mõm ống, bụng phình, đuôi cong cuộn.
+      const spine: Array<[number, number, number]> = [
+        [0.1, 0.52, 0.16], [0.02, 0.34, 0.2], [-0.02, 0.14, 0.24],
+        [0.02, -0.08, 0.26], [0.1, -0.3, 0.2], [0.16, -0.48, 0.14],
+      ];
+      for (const [x, y, r] of spine) {
+        add(new THREE.SphereGeometry(r, 11, 8), x, y, 0, 0.9, 1.05, 0.65);
+      }
+      add(new THREE.SphereGeometry(0.2, 11, 8), 0.14, 0.66, 0, 1.05, 0.85, 0.7); // đầu
+      const snout = add(new THREE.CylinderGeometry(0.045, 0.06, 0.42, 8), 0.44, 0.62, 0);
+      snout.rotation.z = Math.PI / 2;
+      const coronet = add(new THREE.ConeGeometry(0.09, 0.24, 6), 0.02, 0.88, 0); // mào trên đầu
+      coronet.rotation.z = -0.35;
+      eyes(0.24, 0.72, 0.12, 0.04);
+      const dorsal = add(new THREE.ConeGeometry(0.2, 0.42, 4), -0.28, 0.08, 0, 1, 1, 0.18);
+      dorsal.rotation.z = 0.9;
+      limbs.push(dorsal);
+      const curl = add(new THREE.TorusGeometry(0.2, 0.055, 7, 20, Math.PI * 1.5), 0.28, -0.62, 0);
+      curl.rotation.z = Math.PI * 0.75;
+      tail.position.set(0.16, -0.48, 0);
+      group.add(tail);
+    } else if (fish.kind === 'crab') {
+      // Mai dẹt rộng + mắt cuống + 2 càng lớn + 6 chân đi ngang.
+      add(new THREE.SphereGeometry(0.42, 14, 10), 0, 0.05, 0, 1.35, 0.55, 1);
+      add(new THREE.SphereGeometry(0.42, 14, 10), 0, 0.05, 0, 1.35, 0.55, 1, glow);
       for (const side of [-1, 1]) {
-        add(new THREE.SphereGeometry(0.04, 8, 8), 0.56, 0.24, side * 0.12, 1, 1, 1, solid(0xffffff));
-        // Cánh vỗ: mặt phẳng tam giác-ish gắn khớp vai.
+        const stalk = add(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 6), 0.42, 0.3, side * 0.16);
+        stalk.rotation.z = -0.35;
+        add(new THREE.SphereGeometry(0.065, 8, 8), 0.52, 0.46, side * 0.16, 1, 1, 1, solid(0xffffff));
+        // Càng: tay + gọng kẹp hai mảnh.
+        const claw = new THREE.Group();
+        claw.position.set(0.48, 0.02, side * 0.42);
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.5, 7), wire);
+        arm.rotation.z = Math.PI / 2.4;
+        arm.rotation.x = side * 0.5;
+        arm.position.set(0.16, 0.02, side * 0.1);
+        claw.add(arm);
+        const pincerTop = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.44, 7), wire);
+        pincerTop.rotation.z = -Math.PI / 2.3;
+        pincerTop.position.set(0.48, 0.16, side * 0.2);
+        claw.add(pincerTop);
+        const pincerBot = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.36, 7), wire);
+        pincerBot.rotation.z = -Math.PI / 1.8;
+        pincerBot.position.set(0.46, -0.06, side * 0.2);
+        claw.add(pincerBot);
+        group.add(claw);
+        limbs.push(claw);
+        // 3 chân mỗi bên, gập góc chạm đáy.
+        for (let i = 0; i < 3; i++) {
+          const leg = new THREE.Group();
+          leg.position.set(0.22 - i * 0.3, -0.08, side * 0.38);
+          const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.032, 0.55, 6), wire);
+          upper.rotation.x = side * 1.05;
+          upper.position.set(0, 0.05, side * 0.24);
+          leg.add(upper);
+          const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.018, 0.5, 6), wire);
+          lower.rotation.x = side * 0.25;
+          lower.position.set(0, -0.2, side * 0.48);
+          leg.add(lower);
+          group.add(leg);
+          limbs.push(leg);
+        }
+      }
+      tail.position.set(-0.55, 0, 0);
+      group.add(tail);
+    } else if (fish.kind === 'stingray') {
+      // Đĩa hình thoi dẹt + đuôi dài mảnh, hai cánh vỗ sóng.
+      for (const side of [-1, 1]) {
         const wing = new THREE.Group();
-        wing.position.set(-0.02, 0.14, side * 0.18);
-        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.15, 4), wire);
-        blade.scale.set(1, 1, 0.14);
-        blade.rotation.x = side * Math.PI / 2;
-        blade.position.z = side * 0.55;
+        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.15, 4), wire);
+        blade.scale.set(1, 0.14, 1);
+        blade.rotation.x = side > 0 ? 0 : Math.PI;
+        blade.rotation.y = side * 0.5;
+        blade.position.z = side * 0.52;
         wing.add(blade);
         group.add(wing);
         limbs.push(wing);
       }
-      tail.position.set(-0.44, 0.02, 0);
-      const fan = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.55, 4), wire);
-      fan.scale.set(1, 1, 0.16);
-      fan.rotation.z = Math.PI / 2;
-      fan.position.x = -0.26;
-      tail.add(fan);
+      add(new THREE.SphereGeometry(0.34, 12, 9), 0.1, 0.03, 0, 1.5, 0.4, 0.9);
+      add(new THREE.SphereGeometry(0.34, 12, 9), 0.1, 0.03, 0, 1.5, 0.4, 0.9, glow);
+      eyes(0.5, 0.14, 0.16, 0.04);
+      tail.position.set(-0.45, 0, 0);
+      const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.008, 1.5, 6), wire);
+      whip.rotation.z = Math.PI / 2 - 0.12;
+      whip.position.x = -0.75;
+      tail.add(whip);
       group.add(tail);
     } else if (fish.kind === 'turtle') {
       // Mai rùa bán cầu + đầu + 4 vây chèo.
-      const shell = add(new THREE.SphereGeometry(0.46, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      add(new THREE.SphereGeometry(0.46, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
         0, -0.05, 0, 1.25, 0.85, 1);
-      void shell;
       add(new THREE.SphereGeometry(0.46, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
         0, -0.05, 0, 1.25, 0.85, 1, glow);
       add(new THREE.SphereGeometry(0.17, 10, 8), 0.66, 0.02, 0); // đầu
-      for (const side of [-1, 1]) {
-        add(new THREE.SphereGeometry(0.04, 8, 8), 0.76, 0.1, side * 0.1, 1, 1, 1, solid(0xffffff));
-      }
+      eyes(0.76, 0.1, 0.1, 0.04);
       for (const [lx, lz] of [[0.38, 0.42], [0.38, -0.42], [-0.4, 0.42], [-0.4, -0.42]] as const) {
         const flipper = new THREE.Group();
         flipper.position.set(lx, -0.12, lz);
@@ -512,34 +618,6 @@ export class BoothGame {
       }
       tail.position.set(-0.58, -0.05, 0);
       group.add(tail);
-    } else if (fish.kind === 'butterfly') {
-      // Thân mảnh + 4 cánh tròn vỗ nhanh + râu.
-      const body = add(new THREE.CylinderGeometry(0.06, 0.045, 0.72, 8), 0, 0, 0);
-      body.rotation.z = Math.PI / 2;
-      add(new THREE.SphereGeometry(0.11, 10, 8), 0.42, 0.04, 0); // đầu
-      for (const side of [-1, 1]) {
-        const ant = add(new THREE.CylinderGeometry(0.012, 0.012, 0.4, 4), 0.55, 0.22, side * 0.09);
-        ant.rotation.z = -0.7;
-        ant.rotation.x = side * 0.45;
-        for (const [wx, wr] of [[0.14, 0.42], [-0.24, 0.32]] as const) {
-          const wing = new THREE.Group();
-          wing.position.set(wx, 0.05, side * 0.05);
-          const blade = new THREE.Mesh(
-            new THREE.CircleGeometry(wr, 18),
-            new THREE.MeshBasicMaterial({
-              color: side > 0 ? 0xff6ad5 : 0xc77dff, wireframe: true,
-              transparent: true, opacity: 0.95, side: THREE.DoubleSide,
-            }),
-          );
-          blade.rotation.x = -Math.PI / 2;
-          blade.position.z = side * wr * 0.95;
-          wing.add(blade);
-          group.add(wing);
-          limbs.push(wing);
-        }
-      }
-      tail.position.set(-0.4, 0, 0);
-      group.add(tail);
     } else {
       // Cá heo: thân dài, mõm nhọn, vây lưng, đuôi ngang nhảy vòng cung.
       add(new THREE.SphereGeometry(0.34, 14, 10), 0, 0, 0, 2.1, 0.85, 0.65);
@@ -548,8 +626,8 @@ export class BoothGame {
       beak.rotation.z = -Math.PI / 2;
       const dorsal = add(new THREE.ConeGeometry(0.15, 0.4, 4), -0.08, 0.36, 0, 1.3, 1, 0.2);
       dorsal.rotation.z = 0.35;
+      eyes(0.58, 0.1, 0.17);
       for (const side of [-1, 1]) {
-        add(new THREE.SphereGeometry(0.045, 8, 8), 0.58, 0.1, side * 0.17, 1, 1, 1, solid(0xffffff));
         const fin = add(new THREE.ConeGeometry(0.12, 0.44, 4), 0.22, -0.24, side * 0.26, 1, 1, 0.2);
         fin.rotation.x = side * 1.0;
         limbs.push(fin);
@@ -666,22 +744,31 @@ export class BoothGame {
         this.fishMeshes.set(fish.id, fm);
         this.scene.add(fm.group);
       }
-      const bob = fish.kind === 'lion' ? Math.abs(Math.sin(this.elapsed * 6 + fish.phase)) * 0.05
+      const bob = fish.kind === 'crab' ? Math.abs(Math.sin(this.elapsed * 8 + fish.phase)) * 0.03
+        : fish.kind === 'jellyfish' ? Math.sin(this.elapsed * 1.5 + fish.phase) * 0.1
         : Math.sin(this.elapsed * 2.2 + fish.phase) * 0.06;
       fm.group.position.set(fish.x, fish.y + bob, fish.z);
-      fm.group.rotation.y = -fish.heading;
-      fm.group.rotation.z = fish.kind === 'lion' ? 0
+      // Loài đứng thẳng (sứa/bạch tuộc/cá ngựa/cua) không quay theo hướng bơi.
+      const upright = fish.kind === 'jellyfish' || fish.kind === 'octopus'
+        || fish.kind === 'seahorse' || fish.kind === 'crab';
+      fm.group.rotation.y = upright ? Math.sin(this.elapsed * 0.7 + fish.phase) * 0.35 : -fish.heading;
+      fm.group.rotation.z = upright ? Math.sin(this.elapsed * 1.6 + fish.phase) * 0.08
         : fish.kind === 'dolphin' ? Math.cos(this.elapsed * 1.7 + fish.phase) * 0.55
         : Math.sin(fish.heading) * 0.25;
       fm.tail.rotation.y = Math.sin(this.elapsed * (fish.kind === 'gold' ? 14 : 9) + fish.phase) * 0.65;
       // Hoạt họa chi theo loài: cánh vỗ, chân chạy, vây chèo.
       fm.limbs.forEach((limb, i) => {
-        if (fish.kind === 'bird') {
-          limb.rotation.x = Math.sin(this.elapsed * 10 + fish.phase) * 0.75 * (i === 0 ? 1 : -1);
-        } else if (fish.kind === 'butterfly') {
-          limb.rotation.x = Math.sin(this.elapsed * 18 + fish.phase) * 0.95 * (i % 2 === 0 ? 1 : -1);
-        } else if (fish.kind === 'lion') {
-          limb.rotation.z = Math.sin(this.elapsed * 7 + fish.phase + (i % 2 === 0 ? 0 : Math.PI)) * 0.55;
+        if (fish.kind === 'octopus' || fish.kind === 'jellyfish') {
+          // Tua uốn lượn so le nhau.
+          limb.rotation.x = Math.sin(this.elapsed * 3 + fish.phase + i * 0.9) * 0.28;
+          limb.rotation.z = Math.cos(this.elapsed * 2.6 + fish.phase + i * 0.9) * 0.28;
+        } else if (fish.kind === 'crab') {
+          // Càng giơ vẫy, chân bước so le khi đi ngang.
+          limb.rotation.z = Math.sin(this.elapsed * 8 + fish.phase + i * 1.1) * (i < 2 ? 0.18 : 0.3);
+        } else if (fish.kind === 'stingray') {
+          limb.rotation.x = Math.sin(this.elapsed * 3.2 + fish.phase) * 0.45 * (i === 0 ? 1 : -1);
+        } else if (fish.kind === 'seahorse') {
+          limb.rotation.y = Math.sin(this.elapsed * 14 + fish.phase) * 0.6; // vây lưng rung nhanh
         } else if (fish.kind === 'turtle') {
           limb.rotation.y = Math.sin(this.elapsed * 3.5 + fish.phase + (i % 2 === 0 ? 0 : Math.PI)) * 0.5;
         }
@@ -766,8 +853,8 @@ export class BoothGame {
     this.hudTime.textContent = s === 'playing' ? `${Math.ceil(this.logic.timeLeftSec)} giây` : '';
     if (s === 'attract') {
       this.hudCenter.innerHTML =
-        'Bắt sinh vật hologram<br><span style="font-size:27px">Giơ tay lên để bắt — chụm ngón để chụp!</span>';
-      this.hudHint.textContent = 'Cá 1 · Rùa/Bướm 2 · Chim/Cá heo/Cá vàng 3 · Sư tử 5 điểm · Hoặc dùng chuột';
+        'Bắt sinh vật biển hologram<br><span style="font-size:27px">Giơ tay lên để bắt — chụm ngón để chụp!</span>';
+      this.hudHint.textContent = 'Cá 1 · Rùa/Sứa/Cá ngựa 2 · Cá heo/Bạch tuộc/Cua/Cá đuối/Cá vàng 3 · Cá mập 5 điểm · Hoặc dùng chuột';
     } else if (s === 'playing') {
       this.hudCenter.textContent = '';
       this.hudHint.textContent = 'Đưa vòng vợt tới sinh vật rồi chụm ngón để chụp bắt!';

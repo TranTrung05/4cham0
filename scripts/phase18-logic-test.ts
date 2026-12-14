@@ -45,17 +45,23 @@ function main(): void {
   check('bể luôn có đủ cá', game.fish.length === FISH_COUNT);
   check('điểm theo loại cá: thường 1, lớn 2, vàng 3',
     FISH_POINTS.normal === 1 && FISH_POINTS.big === 2 && FISH_POINTS.gold === 3);
-  // Phase 18.3 — hệ sinh thái đa dạng + vùng bắt rộng hơn.
-  check('điểm loài mới: rùa/bướm 2, chim/cá heo 3, sư tử 5',
-    FISH_POINTS.turtle === 2 && FISH_POINTS.butterfly === 2 &&
-    FISH_POINTS.bird === 3 && FISH_POINTS.dolphin === 3 && FISH_POINTS.lion === 5);
+  // Phase 18.4 — hệ sinh thái DƯỚI NƯỚC: thêm cá mập,
+  // bạch tuộc, sứa, cá ngựa, cua, cá đuối.
+  check('điểm loài dưới nước: rùa/sứa/cá ngựa 2, cá heo/bạch tuộc/cua/cá đuối 3, cá mập 5',
+    FISH_POINTS.turtle === 2 && FISH_POINTS.jellyfish === 2 && FISH_POINTS.seahorse === 2 &&
+    FISH_POINTS.dolphin === 3 && FISH_POINTS.octopus === 3 &&
+    FISH_POINTS.crab === 3 && FISH_POINTS.stingray === 3 && FISH_POINTS.shark === 5);
   check('tên loài tiếng Việt để hiện khi bắt trúng',
-    FISH_NAMES_VI.lion === 'Sư tử' && FISH_NAMES_VI.bird === 'Chim' &&
-    FISH_NAMES_VI.turtle === 'Rùa' && FISH_NAMES_VI.butterfly === 'Bướm' &&
-    FISH_NAMES_VI.dolphin === 'Cá heo');
-  check('đàn mở màn đủ hệ sinh thái: sư tử, chim, rùa, bướm, cá heo, cá vàng',
-    (['lion', 'bird', 'turtle', 'butterfly', 'dolphin', 'gold'] as const)
+    FISH_NAMES_VI.shark === 'Cá mập' && FISH_NAMES_VI.octopus === 'Bạch tuộc' &&
+    FISH_NAMES_VI.jellyfish === 'Sứa' && FISH_NAMES_VI.seahorse === 'Cá ngựa' &&
+    FISH_NAMES_VI.crab === 'Cua' && FISH_NAMES_VI.stingray === 'Cá đuối' &&
+    FISH_NAMES_VI.turtle === 'Rùa' && FISH_NAMES_VI.dolphin === 'Cá heo');
+  check('đàn mở màn đủ hệ sinh thái dưới nước ngay màn hình chờ',
+    (['shark', 'octopus', 'jellyfish', 'seahorse', 'crab', 'stingray',
+      'turtle', 'dolphin', 'gold', 'big'] as const)
       .every((k) => game.fish.some((f) => f.kind === k)));
+  check('đàn mở màn 14 con toàn loài dưới nước',
+    FISH_COUNT === 14 && game.fish.length === 14);
   check('bán kính vùng bắt mở rộng 2.3', CATCH_RADIUS === 2.3);
 
   // Vợt theo tọa độ tay chuẩn hóa (khuếch đại 1.55x quanh tâm, Phase 18.3).
@@ -109,15 +115,20 @@ function main(): void {
   game3b.fish[0].x = 2.0; game3b.fish[0].y = 0;
   game3b.setNetTargetNormalized(0.5, 0.5);
   check('cá lệch tâm 2.0 vẫn trong bán kính vợt 2.3', game3b.catchNow().length === 1);
-  // Bắt sư tử được 5 điểm.
-  const gameLion = new BoothGameLogic(() => 0.5);
-  gameLion.start();
-  for (const f of gameLion.fish) { f.x = 99; f.y = 99; f.z = NET_Z; }
-  const lion = gameLion.fish.find((f) => f.kind === 'lion')!;
-  lion.x = 0; lion.y = 0;
-  gameLion.setNetTargetNormalized(0.5, 0.5);
-  const lionCaught = gameLion.catchNow();
-  check('bắt sư tử cộng 5 điểm', lionCaught.length === 1 && lionCaught[0].points === 5 && gameLion.score === 5);
+  // Bắt cá mập được 5 điểm.
+  const gameShark = new BoothGameLogic(() => 0.5);
+  gameShark.start();
+  for (const f of gameShark.fish) { f.x = 99; f.y = 99; f.z = NET_Z; }
+  const shark = gameShark.fish.find((f) => f.kind === 'shark')!;
+  shark.x = 0; shark.y = 0;
+  gameShark.setNetTargetNormalized(0.5, 0.5);
+  const sharkCaught = gameShark.catchNow();
+  check('bắt cá mập cộng 5 điểm', sharkCaught.length === 1 && sharkCaught[0].points === 5 && gameShark.score === 5);
+  // Cua luôn ở đáy bể sau khi bơi lâu.
+  const gameCrab = new BoothGameLogic(() => 0.5);
+  for (let i = 0; i < 60 * 20; i++) gameCrab.update(1 / 60);
+  const crab = gameCrab.fish.find((f) => f.kind === 'crab');
+  check('cua đi ngang ở đáy bể', !crab || Math.abs(crab.y - (-TANK_Y + 0.55)) < 1e-9);
   // Cooldown ngắn: sau 0.3s chụp lại được (giữ chụm tự chụp lặp).
   for (let i = 0; i < 18; i++) game3b.update(1 / 60);
   game3b.fish[0].x = 0; game3b.fish[0].y = 0;
