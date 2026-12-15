@@ -9,8 +9,6 @@ export interface AppSettings {
   autoRotateSpeed: number;
   accentColor: string;
   showGrid: boolean;
-  /** Đọc to câu trả lời của AI bằng giọng vi-VN (Text-to-Speech, Phase 4). */
-  speakResponses: boolean;
   /**
    * Nhà cung cấp AI đang dùng (Phase 4: chỉ 'local' — Gemini/Groq chưa cấu hình,
    * không có key trong frontend). Giữ trường này để sau này đổi provider mà
@@ -50,7 +48,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoRotateSpeed: 0.8,
   accentColor: '#5fe3ff',
   showGrid: true,
-  speakResponses: true,
   aiProvider: 'local',
   gestureEnabled: false,
   gestureConfidence: 0.6,

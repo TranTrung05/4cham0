@@ -11,7 +11,7 @@
  * file JSON/Markdown/CSV + báo cáo đã lưu); Cài đặt thật.
  * Phase 4: Voice & AI chạy thật — STT vi-VN (Web Speech API), Intent Parser local,
  * Structured Tool Calling (19 công cụ, validate trước khi thực thi), Conversation
- * Engine trả lời theo dữ liệu thật, TTS vi-VN, provider local mặc định (Gemini/Groq
+ * Engine trả lời theo dữ liệu thật (hiện chữ, không đọc to), provider local mặc định (Gemini/Groq
  * chưa cấu hình, không key, không gọi mạng). Phase 5: Gesture Control chạy thật —
  * MediaPipe Hands local (HandLandmarker + bộ phân loại cử chỉ + ánh xạ hành động
  * vào Viewer/Assembly); Phase 6: Movement (mô hình di chuyển thật, phân biệt
@@ -57,7 +57,6 @@ import { buildReport, type ReportRecord } from './reportBuilder';
 import { ReportPanel } from './reportPanel';
 import { rotationDurationMs } from './rotationTiming';
 import { SettingsPanel } from './settingsPanel';
-import { TextToSpeech } from './textToSpeech';
 import { showToast } from './toast';
 import { ValidationEngine, type AssemblyValidationReport, type ValidationResult } from './validationEngine';
 import { VoiceAssistant, type LowConfidenceSuggestion } from './voiceAssistant';
@@ -113,9 +112,8 @@ export class AppShell {
   private connectionEngine = new ConnectionEngine(this.registry);
 
   // Phase 4 — Voice & AI chạy thật (STT vi-VN, Intent Parser local, Tool Calling,
-  // Conversation Engine, TTS vi-VN; provider local mặc định, Gemini/Groq chưa cấu hình).
+  // Conversation Engine (không đọc to); provider local mặc định, Gemini/Groq chưa cấu hình).
   private voiceRecognition = new WebSpeechRecognition();
-  private tts = new TextToSpeech();
   private aiConversation: AiConversationEngine;
   private voiceExecutor: VoiceCommandExecutor;
   private voiceAssistant: VoiceAssistant;
@@ -308,7 +306,6 @@ export class AppShell {
     this.voiceAssistant = new VoiceAssistant(
       {
         recognition: this.voiceRecognition,
-        tts: this.tts,
         conversation: this.aiConversation,
         executor: this.voiceExecutor,
       },
@@ -328,7 +325,6 @@ export class AppShell {
           currentModelId: this.currentModel?.id ?? null,
           selectedId: this.viewer.getSelectedId(),
         }),
-        isSpeakEnabled: () => this.settings.get().speakResponses,
       },
     );
     this.aiPanel = new AiAssistantPanel(
@@ -694,9 +690,8 @@ export class AppShell {
     this.updateBackendPill();
     void this.initPersistence();
     console.info(
-      '[AppShell] Voice & AI (Phase 4): speechRecognition hỗ trợ=%s, TTS hỗ trợ=%s, provider=%s, lịch sử lệnh=%s. Gesture (Phase 5): engine sẵn sàng=%s, camera đang chạy=%s. Presentation (Phase 6): active=%s. Backend (Phase 7): mode=%s',
+      '[AppShell] Voice & AI (Phase 4): speechRecognition hỗ trợ=%s, provider=%s, lịch sử lệnh=%s. Gesture (Phase 5): engine sẵn sàng=%s, camera đang chạy=%s. Presentation (Phase 6): active=%s. Backend (Phase 7): mode=%s',
       this.voiceRecognition.isSupported(),
-      this.tts.isSupported(),
       this.providerRegistry.getActiveId(),
       this.voiceAssistant.getCommandHistory().length,
       this.gestureEngine.isReady(),

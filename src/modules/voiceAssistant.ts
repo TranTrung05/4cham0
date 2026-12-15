@@ -2,8 +2,9 @@
  * Voice Assistant — điều phối toàn bộ pipeline giọng nói + AI (Phase 4, master prompt §§18–22).
  *
  * Luồng: text (gõ / STT) → Intent Parser (local) → câu hỏi thì Conversation Engine,
- * lệnh thì validate + VoiceCommandExecutor → phản hồi hiển thị trong panel + đọc to
- * (TTS, nếu bật trong Cài đặt) + ghi lịch sử lệnh.
+ * lệnh thì validate + VoiceCommandExecutor → phản hồi hiển thị trong panel + ghi lịch sử
+ * lệnh. Không đọc to phản hồi: mic luôn mở nghe lại giọng máy đọc và chạy nó thành lệnh
+ * (vd "Mô hình đang chạy — nói Dừng lại để dừng" làm mô hình dừng ngay).
  *
  * Phản hồi trực quan theo master prompt §21: vd "Phóng to CPU" → hiển thị câu đã
  * nhận diện → xác định CPU → highlight CPU xanh dương → hiển thị "Đang phóng to
@@ -16,7 +17,6 @@ import { describeAction } from './toolCalling';
 import type { AiConversationEngine } from './aiConversation';
 import type { VoiceCommandExecutor } from './voiceCommandExecutor';
 import type { WebSpeechRecognition } from './voiceRecognition';
-import type { TextToSpeech } from './textToSpeech';
 import { VoiceHeardLog, type VoiceHeardEntry } from './voiceHeardLog';
 
 export type CommandLogStatus = 'running' | 'done' | 'failed' | 'rejected';
@@ -50,8 +50,6 @@ export interface VoiceAssistantCallbacks {
   onSuggestion(suggestion: LowConfidenceSuggestion | null): void;
   /** Lấy ngữ cảnh parser hiện tại (mô hình đang mở, linh kiện đang chọn). */
   getParserContext(): ParserContext;
-  /** TTS có bật trong Cài đặt không. */
-  isSpeakEnabled(): boolean;
 }
 
 /**
@@ -78,7 +76,6 @@ export const LOW_CONFIDENCE_THRESHOLD = 0.5;
 
 export interface VoiceAssistantDeps {
   recognition: WebSpeechRecognition;
-  tts: TextToSpeech;
   conversation: AiConversationEngine;
   executor: VoiceCommandExecutor;
 }
@@ -320,8 +317,5 @@ export class VoiceAssistant {
 
   private async reply(text: string): Promise<void> {
     this.callbacks.onAssistantText(text);
-    if (this.callbacks.isSpeakEnabled()) {
-      await this.deps.tts.speak(text);
-    }
   }
 }

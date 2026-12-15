@@ -41,7 +41,6 @@ export class SettingsPanel {
   private autoRotateSpeedLabel = el<HTMLSpanElement>('set-autorotate-speed-label');
   private showGrid = el<HTMLInputElement>('set-show-grid');
   private accent = el<HTMLSelectElement>('set-accent');
-  private speakResponses = el<HTMLInputElement>('set-speak-responses');
   private aiStatus = el<HTMLParagraphElement>('settings-ai-status');
   private gestureEnabled = el<HTMLInputElement>('set-gesture-enabled');
   private gestureReverseTurn = el<HTMLInputElement>('set-gesture-reverse-turn');
@@ -75,7 +74,6 @@ export class SettingsPanel {
     this.autoRotateSpeed.addEventListener('input', () => this.apply());
     this.showGrid.addEventListener('change', () => this.apply());
     this.accent.addEventListener('change', () => this.apply());
-    this.speakResponses.addEventListener('change', () => this.apply());
     // Cử chỉ tay (Phase 5): bật/tắt + ngưỡng tin cậy + làm mượt + ổn định + vùng hiệu chỉnh.
     this.gestureEnabled.addEventListener('change', () => this.apply());
     this.gestureReverseTurn.addEventListener('change', () => this.apply());
@@ -127,7 +125,6 @@ export class SettingsPanel {
     this.autoRotateSpeedLabel.textContent = settings.autoRotateSpeed.toFixed(1);
     this.showGrid.checked = settings.showGrid;
     this.accent.value = settings.accentColor;
-    this.speakResponses.checked = settings.speakResponses;
     this.gestureEnabled.checked = settings.gestureEnabled;
     this.gestureReverseTurn.checked = settings.gestureReverseTurn ?? false;
     this.gestureConfidence.value = String(settings.gestureConfidence);
@@ -160,7 +157,6 @@ export class SettingsPanel {
       autoRotateSpeed: Number(this.autoRotateSpeed.value) || 0.8,
       showGrid: this.showGrid.checked,
       accentColor: this.accent.value,
-      speakResponses: this.speakResponses.checked,
       gestureEnabled: this.gestureEnabled.checked,
       gestureReverseTurn: this.gestureReverseTurn.checked,
       gestureConfidence: Number(this.gestureConfidence.value) || 0.6,

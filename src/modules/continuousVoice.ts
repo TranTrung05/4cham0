@@ -13,8 +13,9 @@
  *   mới ngay khi còn bật, nên mic vẫn "luôn mở" dù phiên cũ đã kết thúc.
  * - Bị từ chối quyền (not-allowed / service-not-allowed) → trạng thái error,
  *   KHÔNG khởi động lại (tránh vòng lặp xin quyền), nút chuyển về TẮT.
- * - Lỗi tạm thời (no-speech / network) → thử lại tối đa maxRetries lần với
- *   backoff, hết lượt mới chuyển error; bấm tắt hủy ngay mọi lần thử lại.
+ * - Im lặng (no-speech) là chuyện thường khi mic luôn mở: chỉ mở phiên mới, không tính lỗi.
+ * - Lỗi mạng → thử lại tối đa maxRetries lần với backoff, hết lượt mới chuyển error;
+ *   nghe được giọng thì bộ đếm về 0; bấm tắt hủy ngay mọi lần thử lại.
  * - Trình duyệt không hỗ trợ → error kind 'unsupported', không thử mở phiên.
  *
  * Module thuần (không chạm window ở top-level): phiên recognition được tạo qua
@@ -67,6 +68,11 @@ export interface ContinuousRecognitionResultList {
   [index: number]: ContinuousRecognitionResultItem;
 }
 export interface ContinuousRecognitionResultEvent {
+  /**
+   * Chrome (continuous=true) trả lại MỌI câu từ đầu phiên trong `results`; `resultIndex` là
+   * câu đầu tiên vừa thay đổi. Câu trước đó đã xử lý rồi, đọc lại là chạy lệnh hai lần.
+   */
+  resultIndex?: number;
   results: ContinuousRecognitionResultList;
 }
 export interface ContinuousRecognitionErrorEvent {
@@ -156,7 +162,9 @@ export function micDotClassSuffix(state: ContinuousMicState): string {
   }
 }
 
-const RETRYABLE_ERRORS: ReadonlySet<string> = new Set(['no-speech', 'network']);
+const RETRYABLE_ERRORS: ReadonlySet<string> = new Set(['network']);
+/** Chrome luôn bắn onend sau no-speech; quá thời gian này mà chưa có thì tự mở phiên mới. */
+const QUIET_RESTART_FALLBACK_MS = 1500;
 
 export class ContinuousVoice {
   private enabled = false;
@@ -165,6 +173,9 @@ export class ContinuousVoice {
   private retryCount = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private hearingTimer: ReturnType<typeof setTimeout> | null = null;
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Câu cuối đã đẩy đi trong phiên hiện tại, theo vị trí (cùng vị trí, khác chữ thì là câu mới). */
+  private deliveredFinals = new Map<number, string>();
   private lastEmittedState: ContinuousMicState | null = null;
   private lastEmittedMessage: string | undefined = undefined;
   private readonly maxRetries: number;
@@ -206,6 +217,7 @@ export class ContinuousVoice {
   disable(): void {
     this.enabled = false;
     this.clearRetryTimer();
+    this.clearQuietTimer();
     this.clearHearingTimer();
     this.stopSession();
     if (this.state !== 'off') this.setState('off');
@@ -219,6 +231,7 @@ export class ContinuousVoice {
       return;
     }
     this.session = session;
+    this.deliveredFinals = new Map();
     this.setState('starting');
     session.onresult = (event) => this.handleResult(session, event);
     session.onerror = (event) => this.handleError(session, event.error);
@@ -240,7 +253,8 @@ export class ContinuousVoice {
     const results = event.results;
     let interim = '';
     const finals: Array<{ text: string; confidence: number | null }> = [];
-    for (let i = 0; i < results.length; i++) {
+    const from = typeof event.resultIndex === 'number' && event.resultIndex >= 0 ? event.resultIndex : 0;
+    for (let i = from; i < results.length; i++) {
       const result = results[i];
       if (!result) continue;
       const alt = result[0];
@@ -248,10 +262,14 @@ export class ContinuousVoice {
       const text = alt.transcript.trim();
       if (!text) continue;
       if (result.isFinal) {
+        if (this.deliveredFinals.get(i) === text) continue;
+        this.deliveredFinals.set(i, text);
         const conf = typeof alt.confidence === 'number' && Number.isFinite(alt.confidence) ? alt.confidence : null;
         finals.push({ text, confidence: conf });
       } else interim += alt.transcript;
     }
+    // Nghe được giọng: kết nối đang tốt, lần lỗi mạng sau được thử lại đủ lượt.
+    if (interim.trim() || finals.length > 0) this.retryCount = 0;
     if (interim.trim()) {
       this.callbacks.onInterim(interim.trim());
       this.setState('hearing');
@@ -276,6 +294,18 @@ export class ContinuousVoice {
     if (code === 'audio-capture') {
       this.session = null;
       this.fail('device', CONTINUOUS_MIC_DEVICE_MESSAGE);
+      return;
+    }
+    if (code === 'no-speech') {
+      // Im lặng vài giây: Chrome kết thúc phiên (onend ngay sau) — mở phiên mới, mic vẫn bật.
+      this.clearQuietTimer();
+      this.quietTimer = setTimeout(() => {
+        this.quietTimer = null;
+        if (this.enabled && this.session === session) {
+          this.session = null;
+          this.startSession();
+        }
+      }, QUIET_RESTART_FALLBACK_MS);
       return;
     }
     if (code === 'aborted') {
@@ -308,6 +338,7 @@ export class ContinuousVoice {
     if (!this.enabled || this.session !== session) return;
     // Đang chờ thử lại theo backoff thì để timer đó mở phiên mới (tránh mở trùng).
     if (this.retryTimer !== null) return;
+    this.clearQuietTimer();
     // Chrome tự dừng recognition sau khoảng lặng → mở phiên mới ngay để mic luôn mở.
     this.session = null;
     this.startSession();
@@ -317,6 +348,7 @@ export class ContinuousVoice {
   private fail(kind: ContinuousMicErrorKind, message: string): void {
     this.enabled = false;
     this.clearRetryTimer();
+    this.clearQuietTimer();
     this.clearHearingTimer();
     this.stopSession();
     this.setState('error', { kind, message });
@@ -355,6 +387,13 @@ export class ContinuousVoice {
     if (this.hearingTimer !== null) {
       clearTimeout(this.hearingTimer);
       this.hearingTimer = null;
+    }
+  }
+
+  private clearQuietTimer(): void {
+    if (this.quietTimer !== null) {
+      clearTimeout(this.quietTimer);
+      this.quietTimer = null;
     }
   }
 

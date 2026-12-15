@@ -62,7 +62,6 @@ import { AiConversationEngine, type ConversationContext } from '../src/modules/a
 import { validateAssemblyState, type AssemblyValidationReport, type ComponentLiveState } from '../src/modules/assemblyValidation';
 import { VoiceCommandExecutor, type ToolExecutionContext } from '../src/modules/voiceCommandExecutor';
 import { WebSpeechRecognition } from '../src/modules/voiceRecognition';
-import { TextToSpeech } from '../src/modules/textToSpeech';
 
 let passed = 0;
 
@@ -824,7 +823,6 @@ function buildAssistantHarness(): {
   const assistant = new VoiceAssistant(
     {
       recognition: new WebSpeechRecognition(),
-      tts: new TextToSpeech(),
       conversation: new AiConversationEngine(convCtx),
       executor: new VoiceCommandExecutor(execCtx),
     },
@@ -843,7 +841,6 @@ function buildAssistantHarness(): {
         suggestions.push(s);
       },
       getParserContext: () => ({ currentModelId: 'train', selectedId: null }),
-      isSpeakEnabled: () => false,
     },
   );
   return { assistant, actions, texts, suggestions };
@@ -855,7 +852,6 @@ function makeTestSettings(): {
   autoRotateSpeed: number;
   accentColor: string;
   showGrid: boolean;
-  speakResponses: boolean;
   aiProvider: 'local';
   gestureEnabled: boolean;
   gestureConfidence: number;
@@ -870,7 +866,6 @@ function makeTestSettings(): {
     autoRotateSpeed: 0.8,
     accentColor: '#5fe3ff',
     showGrid: true,
-    speakResponses: true,
     aiProvider: 'local',
     gestureEnabled: true,
     gestureConfidence: 0.6,

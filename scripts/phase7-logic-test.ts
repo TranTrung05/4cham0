@@ -216,7 +216,7 @@ async function main(): Promise<void> {
   check('enqueueOutbox: 2 mục trong hàng chờ', (await store.getOutbox()).length === 2);
   await store.clearOutbox();
   check('clearOutbox: hàng chờ trống', (await store.getOutbox()).length === 0);
-  await store.setSettingsMirror({ defaultModel: 'pc', autoRotate: false, autoRotateSpeed: 0.8, accentColor: '#5fe3ff', showGrid: true, speakResponses: true, aiProvider: 'local', gestureEnabled: false, gestureConfidence: 0.6, gestureSmoothing: 0.72, gestureStableFrames: 4, gestureCalibrationInset: 0.1, backendUrl: '' });
+  await store.setSettingsMirror({ defaultModel: 'pc', autoRotate: false, autoRotateSpeed: 0.8, accentColor: '#5fe3ff', showGrid: true, aiProvider: 'local', gestureEnabled: false, gestureConfidence: 0.6, gestureSmoothing: 0.72, gestureStableFrames: 4, gestureCalibrationInset: 0.1, backendUrl: '' });
   const mirror = await store.getSettingsMirror();
   check('settings mirror: lưu/đọc đúng defaultModel', mirror !== null && mirror.defaultModel === 'pc');
 

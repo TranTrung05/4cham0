@@ -4,7 +4,7 @@
  *    onend khi còn bật → tự mở phiên mới (Chrome tự dừng sau khoảng lặng);
  *    tắt → dừng phiên, không khởi động lại, hủy ngay thử lại đang chờ.
  * 2. Lỗi: bị từ chối quyền → error, KHÔNG vòng lặp khởi động lại, nút về TẮT;
- *    trình duyệt không hỗ trợ → error 'unsupported'; no-speech/network → thử
+ *    trình duyệt không hỗ trợ → error 'unsupported'; network (Phase 23: không còn no-speech) → thử
  *    lại tối đa 3 lần (backoff) rồi mới error; audio-capture → error ngay.
  * 3. Chấm đỏ: mapping trạng thái → màu/nhịp/chữ (đỏ chậm = đang nghe, đỏ nhanh
  *    = đang nhận giọng, xám = tắt, hổ phách = đang mở/lỗi) + class CSS chấm.
@@ -33,7 +33,6 @@ import { validateAssemblyState, type AssemblyValidationReport, type ComponentLiv
 import { VoiceCommandExecutor, type ToolExecutionContext } from '../src/modules/voiceCommandExecutor';
 import { VoiceAssistant } from '../src/modules/voiceAssistant';
 import { WebSpeechRecognition } from '../src/modules/voiceRecognition';
-import { TextToSpeech } from '../src/modules/textToSpeech';
 
 let passed = 0;
 
@@ -263,8 +262,8 @@ async function main(): Promise<void> {
     check('mic: không hỗ trợ → mic TẮT', voice.isEnabled() === false);
   }
 
-  // ---------- 6. no-speech/network → thử lại tối đa 3 lần rồi mới error ----------
-  for (const code of ['no-speech', 'network']) {
+  // ---------- 6. network → thử lại tối đa 3 lần rồi mới error (im lặng: xem Phase 23) ----------
+  for (const code of ['network']) {
     const sessions: FakeRecognition[] = [];
     const { voice, trace } = makeVoice(
       () => {
@@ -315,7 +314,7 @@ async function main(): Promise<void> {
     );
     voice.enable();
     sessions[0]!.emitStart();
-    sessions[0]!.emitError('no-speech');
+    sessions[0]!.emitError('network');
     check('mic: đang chờ thử lại thì retryCount=1', voice.getRetryCount() === 1);
     voice.disable();
     await sleep(200);
@@ -475,7 +474,6 @@ async function main(): Promise<void> {
     const assistant = new VoiceAssistant(
       {
         recognition: new WebSpeechRecognition(),
-        tts: new TextToSpeech(),
         conversation: new AiConversationEngine(convCtx),
         executor: new VoiceCommandExecutor(execCtx),
       },
@@ -493,7 +491,6 @@ async function main(): Promise<void> {
         onHeardLog: () => {},
         onSuggestion: () => {},
         getParserContext: () => ({ currentModelId: 'train', selectedId: null }),
-        isSpeakEnabled: () => false,
       },
     );
 

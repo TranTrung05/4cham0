@@ -32,7 +32,8 @@ $phases = @(
   @{ n = '19'; file = 'phase19-logic-test.ts'; strict = $true },
   @{ n = '20'; file = 'phase20-logic-test.ts'; strict = $true },
   @{ n = '21'; file = 'phase21-logic-test.ts'; strict = $true },
-  @{ n = '22'; file = 'phase22-logic-test.ts'; strict = $true }
+  @{ n = '22'; file = 'phase22-logic-test.ts'; strict = $true },
+  @{ n = '23'; file = 'phase23-logic-test.ts'; strict = $true }
 )
 
 $total = 0

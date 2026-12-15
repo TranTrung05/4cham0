@@ -68,7 +68,6 @@ function makeTestSettings(): AppSettings {
     autoRotateSpeed: 0.8,
     accentColor: '#5fe3ff',
     showGrid: true,
-    speakResponses: true,
     aiProvider: 'local',
     gestureEnabled: true,
     gestureConfidence: 0.6,
