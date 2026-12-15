@@ -25,6 +25,7 @@
  * "ALL PHASE 15 LOGIC TESTS PASSED".
  */
 declare const process: { exit(code: number): never };
+import { jointedHand } from './handPoseSim';
 import type { AppSettings } from '../src/core/settings';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import {
@@ -237,8 +238,9 @@ async function main(): Promise<void> {
       `${r?.gesture} conf=${r?.confidence}`,
     );
     // Tay nửa mở nửa nắm vẫn bị chặn ở ngưỡng 0,60 (classifier trả UNKNOWN, conf 0).
-    const fist = makeSyntheticHand(0.5, 0.56, 'FIST');
-    const half = best.map((lm, i) => ({ x: (lm.x + fist[i]!.x) / 2, y: (lm.y + fist[i]!.y) / 2, z: 0 }));
+    // Mọi khớp gập dở như tay thật (nội suy thẳng cũ = ngón thẳng ngắn, giống ngón chĩa về camera).
+    const halfCurl: [number, number, number] = [36, 45, 22];
+    const half = jointedHand([halfCurl, halfCurl, halfCurl, halfCurl], 0.5, 0.62, 0.14, 640 / 480);
     const cHalf = new GestureClassifier();
     let rHalf: GestureFrameResult | undefined;
     for (let i = 0; i < 6; i++) {

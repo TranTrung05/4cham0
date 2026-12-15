@@ -18,6 +18,7 @@
  * "ALL PHASE 5 LOGIC TESTS PASSED".
  */
 declare const process: { exit(code: number): never };
+import { jointedHand } from './handPoseSim';
 import {
   GestureClassifier,
   TwoHandWristTracker,
@@ -145,29 +146,18 @@ function main(): void {
   check('kéo bằng pinch sang phải → dx dương', moveDx > 0, `moveDx=${moveDx}`);
 
   // ---------- 5. Tay không chắc chắn (nửa mở nửa nắm) → không ra lệnh ----------
-  const open = makeSyntheticHand(0.5, 0.56, 'OPEN_PALM');
-  const fist = makeSyntheticHand(0.5, 0.56, 'FIST');
-  const half: HandLandmark[] = open.map((lm, i) => ({
-    x: (lm.x + fist[i].x) / 2,
-    y: (lm.y + fist[i].y) / 2,
-    z: 0,
-  }));
+  // Các ngón gập dở ở mọi khớp như tay thật. (Trước đây nội suy thẳng giữa tay mở và nắm,
+  // tức ngón thẳng nhưng ngắn — giống ngón duỗi chĩa về camera, nay được nhận là duỗi.)
+  const curl = (k: number): [number, number, number] => [80 * k, 100 * k, 50 * k];
+  const half = jointedHand([curl(0.45), curl(0.45), curl(0.45), curl(0.45)], 0.5, 0.62, 0.14, 640 / 480);
   const cHalf = new GestureClassifier();
   const rHalf = feed(cHalf, { landmarks: half, handedness: 'right', score: 0.98 }, 6, 0);
   check('tay nửa mở nửa nắm → chưa chốt (none)', rHalf.gesture === 'none', `${rHalf.gesture} raw=${rHalf.raw} conf=${rHalf.confidence}`);
   check('tay nửa mở nửa nắm → không có sự kiện hành động', rHalf.events.length === 0);
 
   // ---------- 6. Ngưỡng tin cậy: tay chỉ hơi duỗi → 0,6 chặn, 0,5 cho qua ----------
-  // Ngón trỏ duỗi ~67% (nội suy giữa nắm và mở) → độ tin cậy ~0,8.
-  const idxChain = [6, 7, 8];
-  const probe: HandLandmark[] = fist.map((lm) => ({ ...lm }));
-  for (const idx of idxChain) {
-    probe[idx] = {
-      x: fist[idx].x + 0.67 * (open[idx].x - fist[idx].x),
-      y: fist[idx].y + 0.67 * (open[idx].y - fist[idx].y),
-      z: 0,
-    };
-  }
+  // Ngón trỏ gập 40% ở mọi khớp, ba ngón kia nắm → độ tin cậy ~0,8.
+  const probe: HandLandmark[] = jointedHand([curl(0.4), curl(1), curl(1), curl(1)], 0.5, 0.62, 0.14, 640 / 480);
   const probeHand: HandInput = { landmarks: probe, handedness: 'right', score: 0.98 };
   const cProbe = new GestureClassifier();
   const rProbe1 = cProbe.process([probeHand], 640 / 480, 0);

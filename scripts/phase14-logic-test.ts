@@ -25,6 +25,7 @@
  * "ALL PHASE 14 LOGIC TESTS PASSED".
  */
 declare const process: { exit(code: number): never };
+import { jointedHand } from './handPoseSim';
 import type { ComponentSpec, ModelId, Vec3 } from '../src/core/types';
 import { MODEL_DEFINITIONS } from '../src/models/registry';
 import {
@@ -629,9 +630,9 @@ async function main(): Promise<void> {
       r = c.process([{ landmarks: best, handedness: 'right', score: 0.98 }], 640 / 480, i / 30);
     }
     check('classifier 0,60: bàn tay mở thật vẫn chốt open-palm', r?.gesture === 'open-palm', `${r?.gesture} conf=${r?.confidence}`);
-    // Tay nửa mở nửa nắm vẫn bị chặn ở ngưỡng 0,60.
-    const fist = makeSyntheticHand(0.5, 0.56, 'FIST');
-    const half = best.map((lm, i) => ({ x: (lm.x + fist[i]!.x) / 2, y: (lm.y + fist[i]!.y) / 2, z: 0 }));
+    // Tay nửa mở nửa nắm (mọi khớp gập dở như tay thật) vẫn bị chặn ở ngưỡng 0,60.
+    const halfCurl: [number, number, number] = [36, 45, 22];
+    const half = jointedHand([halfCurl, halfCurl, halfCurl, halfCurl], 0.5, 0.62, 0.14, 640 / 480);
     const cHalf = new GestureClassifier();
     let rHalf: GestureFrameResult | undefined;
     for (let i = 0; i < 6; i++) {

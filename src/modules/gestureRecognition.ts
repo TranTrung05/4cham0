@@ -17,6 +17,9 @@
  *   nạp lỗi → dùng TS, không crash. WASM không biết Shaka nên engine hỏi thêm bộ
  *   phân loại TS khi WASM trả UNKNOWN và chỉ nhận đúng Shaka. Backend đang chạy
  *   hiển thị rõ trong panel.
+ * - Phase 22: ghép cách đọc ngón và nhận chụm của javis vào bộ phân loại TS (ngón duỗi theo
+ *   độ thẳng đốt ngón trên mặt ảnh, chụm đo 2D, nắm tay không thành chụm). WASM biên dịch sẵn
+ *   không thêm được nên tạm tắt (`USE_RUST_WASM_CLASSIFIER`), demo chính chạy bộ TS.
  * - Nạp model lười: chỉ khi người dùng bật cử chỉ (Bật camera / Tay giả lập).
  *   Camera tắt được bất cứ lúc nào; tay rời khung hình → dừng lệnh ngay.
  * - Chế độ tay giả lập (demo): tay tổng hợp theo chu kỳ 11 s (port `makeSyntheticHand`
@@ -56,7 +59,7 @@ export type GestureName =
   | 'none';
 
 /** Nhãn nội bộ của bộ phân loại (khớp tên trong gesture-core.js gốc). */
-type InternalLabel =
+export type InternalLabel =
   | 'OPEN_PALM'
   | 'PINCH'
   | 'FIST'
@@ -315,6 +318,127 @@ export function makeSyntheticHand(
 }
 
 /**
+ * Độ duỗi một ngón theo cách của javis (0..1, trên 0,5 là duỗi), đo trên mặt ảnh: đầu ngón
+ * phải xa cổ tay hơn khớp giữa (PIP) và khớp cuối (DIP), và đốt ngón phải gần thẳng hàng.
+ * `p` là 21 điểm đã nhân tỉ lệ khung hình; `mcp`/`tip` là chỉ số khớp gốc/đầu ngón.
+ */
+export function fingerStraightness(p: ReadonlyArray<readonly [number, number, number]>, mcp: number, tip: number): number {
+  const pip = mcp + 1;
+  const dip = mcp + 2;
+  const flat = (a: number, b: number): number => Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1]);
+  const beyondPip = flat(tip, 0) / Math.max(flat(pip, 0), 1e-6);
+  const beyondDip = flat(tip, 0) / Math.max(flat(dip, 0), 1e-6);
+  const ax = p[pip][0] - p[mcp][0];
+  const ay = p[pip][1] - p[mcp][1];
+  const bx = p[tip][0] - p[pip][0];
+  const by = p[tip][1] - p[pip][1];
+  const la = Math.hypot(ax, ay);
+  const lb = Math.hypot(bx, by);
+  const aligned = la < 1e-6 || lb < 1e-6 ? 0 : (ax * bx + ay * by) / (la * lb);
+  // Ngưỡng của javis: xa hơn PIP 8%, không ngắn hơn DIP 4%, cosin góc gập > 0,32.
+  return Math.min(
+    clamp01((beyondPip - 1.0) / 0.16),
+    clamp01((beyondDip - 0.92) / 0.08),
+    clamp01((aligned + 0.08) / 0.8),
+  );
+}
+
+/** Nhãn cử chỉ tĩnh của một tay trong một frame (chưa qua chốt ổn định). Logic thuần. */
+export function classifyHandPose(
+  landmarks: readonly HandLandmark[],
+  aspect: number,
+  holdingPinch: boolean,
+): { label: InternalLabel; conf: number } {
+  // p: tọa độ đã hiệu chỉnh tỉ lệ khung hình (x, z nhân aspect) — chỉ dùng cho
+  // tính đặc trưng; con trỏ trả về vẫn dùng tọa độ thô 0..1.
+  const p: Array<[number, number, number]> = [];
+  for (let i = 0; i < 21; i++) {
+    p.push([landmarks[i].x * aspect, landmarks[i].y, landmarks[i].z * aspect]);
+  }
+  const dist = (a: number, b: number): number =>
+    Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1], p[a][2] - p[b][2]);
+  const handSize = Math.max((dist(0, 5) + dist(0, 9) + dist(0, 13)) / 3, 1e-6);
+
+  const tips = [8, 12, 16, 20];
+  const mcps = [5, 9, 13, 17];
+  // Ngón duỗi nếu cách cũ (đầu ngón xa cổ tay so với khớp gốc) HOẶC cách của javis nhận ra.
+  // Cách của javis đo trên mặt ảnh, không dùng trục sâu z vốn rung mạnh, nên vẫn nhận đúng
+  // khi bàn tay nghiêng hay chĩa về phía camera — lúc đó cách cũ hay báo "không rõ".
+  const ext = tips.map((tip, i) => {
+    const r = dist(tip, 0) / Math.max(dist(mcps[i], 0), 1e-6);
+    const straight = fingerStraightness(p, mcps[i], tip);
+    // Chỉ dùng cách của javis khi nó chắc ngón đang duỗi; ngón gập vẫn do cách cũ quyết định.
+    return Math.max(clamp01((r - 1.25) / 0.45), straight > 0.5 ? straight : 0);
+  });
+  // Độ duỗi ngón cái (dùng cho Shaka — Phase 11): tỉ lệ đầu ngón cái–cổ tay
+  // so với khớp ngón cái–cổ tay, cùng công thức/chuẩn như 4 ngón kia.
+  // Tay tổng hợp: nắm tay ≈ 0, bàn tay mở ≈ 0,19, Shaka ≈ 0,87.
+  const thumbExt = clamp01((dist(4, 0) / Math.max(dist(2, 0), 1e-6) - 1.25) / 0.45);
+
+  // Chụm đo trên mặt ảnh như javis: z của MediaPipe rung mạnh làm khoảng cách 3 chiều
+  // giữa hai đầu ngón nhảy qua lại ngưỡng, chụm nhấp nháy.
+  const flat = (a: number, b: number): number => Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1]);
+  const flatHandSize = Math.max((flat(0, 5) + flat(0, 9) + flat(0, 13)) / 3, 1e-6);
+  const pinchRatio = flat(4, 8) / flatHandSize;
+  const center: [number, number, number] = [0, 5, 9, 13, 17].reduce(
+    (acc, idx) => [acc[0] + p[idx][0] / 5, acc[1] + p[idx][1] / 5, acc[2] + p[idx][2] / 5],
+    [0, 0, 0] as [number, number, number],
+  );
+  const mid: [number, number, number] = [
+    (p[4][0] + p[8][0]) / 2,
+    (p[4][1] + p[8][1]) / 2,
+    (p[4][2] + p[8][2]) / 2,
+  ];
+  const reach = Math.hypot(mid[0] - center[0], mid[1] - center[1], mid[2] - center[2]) / handSize;
+  const idxOut = dist(8, 5) / handSize;
+  const shape =
+    0.5 * clamp01((idxOut - 0.45) / 0.22) + 0.5 * clamp01((reach - 0.68) / 0.18);
+
+  // Ngưỡng chụm nới ra khi đang giữ pinch (chống nhấp nháy khi tay rung).
+  const thr = holdingPinch ? 0.5 : 0.36;
+  const shapeMin = holdingPinch ? 0.25 : 0.5;
+  let label: InternalLabel = 'UNKNOWN';
+  let conf = 0;
+
+  // Như javis: bốn ngón đều gập và đầu ngón trỏ nằm sát lòng bàn tay là nắm tay, không phải
+  // chụm — trước đây nắm tay hay bị nhận nhầm thành chụm (cầm nhầm linh kiện).
+  const palmX = (p[0][0] + p[5][0] + p[9][0] + p[13][0] + p[17][0]) / 5;
+  const palmY = (p[0][1] + p[5][1] + p[9][1] + p[13][1] + p[17][1]) / 5;
+  const looksLikeFist =
+    !holdingPinch &&
+    ext.every((e) => e <= 0.5) &&
+    Math.hypot(p[8][0] - palmX, p[8][1] - palmY) / flatHandSize < 0.78;
+
+  if (pinchRatio < thr && shape >= shapeMin && !looksLikeFist) {
+    label = 'PINCH';
+    conf = Math.min(1, 0.65 + 0.2 * clamp01(1 - pinchRatio / 0.36) + 0.15 * shape);
+  } else {
+    const up = ext.map((e) => e > 0.5);
+    const margin = (want: [boolean, boolean, boolean, boolean]): number =>
+      Math.min(...ext.map((e, i) => (want[i] ? e : 1 - e)));
+    if (up.every(Boolean)) {
+      label = 'OPEN_PALM';
+      conf = margin([true, true, true, true]);
+    } else if (up.every((u) => !u)) {
+      label = 'FIST';
+      conf = margin([false, false, false, false]);
+    } else if (up[0] && !up[1] && !up[2] && !up[3]) {
+      label = 'POINTING';
+      conf = margin([true, false, false, false]);
+    } else if (up[0] && up[1] && !up[2] && !up[3]) {
+      label = 'TWO_FINGERS';
+      conf = margin([true, true, false, false]);
+    } else if (thumbExt > 0.5 && !up[0] && !up[1] && !up[2] && up[3]) {
+      // Phase 11 — Shaka: chỉ ngón cái + ngón út duỗi, 3 ngón giữa gập.
+      // Đặt sau các mẫu 4 ngón (không trùng mẫu nào) và sau kiểm tra chụm.
+      label = 'SHAKA';
+      conf = Math.min(margin([false, false, false, true]), thumbExt);
+    }
+  }
+  return { label, conf };
+}
+
+/**
  * Bộ phân loại cử chỉ 1 tay — port TypeScript 1:1 của `JsFallbackPipeline`
  * (kineverse-ai/web/js/gesture-core.js): cùng đặc trưng (độ duỗi ngón, tỉ lệ
  * chụm, hình dạng bàn tay), cùng ngưỡng, cùng độ trễ chốt ổn định, cùng làm
@@ -369,75 +493,9 @@ export class GestureClassifier {
     }
     const hand = hands[0];
     const flat = hand.landmarks;
-    // p: tọa độ đã hiệu chỉnh tỉ lệ khung hình (x, z nhân aspect) — chỉ dùng cho
-    // tính đặc trưng; con trỏ trả về vẫn dùng tọa độ thô 0..1.
-    const p: Array<[number, number, number]> = [];
-    for (let i = 0; i < 21; i++) {
-      p.push([flat[i].x * aspect, flat[i].y, flat[i].z * aspect]);
-    }
-    const dist = (a: number, b: number): number =>
-      Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1], p[a][2] - p[b][2]);
-    const handSize = Math.max((dist(0, 5) + dist(0, 9) + dist(0, 13)) / 3, 1e-6);
-
-    const tips = [8, 12, 16, 20];
-    const mcps = [5, 9, 13, 17];
-    const ext = tips.map((tip, i) => {
-      const r = dist(tip, 0) / Math.max(dist(mcps[i], 0), 1e-6);
-      return clamp01((r - 1.25) / 0.45);
-    });
-    // Độ duỗi ngón cái (dùng cho Shaka — Phase 11): tỉ lệ đầu ngón cái–cổ tay
-    // so với khớp ngón cái–cổ tay, cùng công thức/chuẩn như 4 ngón kia.
-    // Tay tổng hợp: nắm tay ≈ 0, bàn tay mở ≈ 0,19, Shaka ≈ 0,87.
-    const thumbExt = clamp01((dist(4, 0) / Math.max(dist(2, 0), 1e-6) - 1.25) / 0.45);
-
-    const pinchRatio = dist(4, 8) / handSize;
-    const center: [number, number, number] = [0, 5, 9, 13, 17].reduce(
-      (acc, idx) => [acc[0] + p[idx][0] / 5, acc[1] + p[idx][1] / 5, acc[2] + p[idx][2] / 5],
-      [0, 0, 0] as [number, number, number],
-    );
-    const mid: [number, number, number] = [
-      (p[4][0] + p[8][0]) / 2,
-      (p[4][1] + p[8][1]) / 2,
-      (p[4][2] + p[8][2]) / 2,
-    ];
-    const reach = Math.hypot(mid[0] - center[0], mid[1] - center[1], mid[2] - center[2]) / handSize;
-    const idxOut = dist(8, 5) / handSize;
-    const shape =
-      0.5 * clamp01((idxOut - 0.45) / 0.22) + 0.5 * clamp01((reach - 0.68) / 0.18);
-
-    // Ngưỡng chụm nới ra khi đang giữ pinch (chống nhấp nháy khi tay rung).
-    const thr = this.current === 'PINCH' ? 0.5 : 0.36;
-    const shapeMin = this.current === 'PINCH' ? 0.25 : 0.5;
-    let label: InternalLabel = 'UNKNOWN';
-    let conf = 0;
-
-    if (pinchRatio < thr && shape >= shapeMin) {
-      label = 'PINCH';
-      conf = Math.min(1, 0.65 + 0.2 * clamp01(1 - pinchRatio / 0.36) + 0.15 * shape);
-    } else {
-      const up = ext.map((e) => e > 0.5);
-      const margin = (want: [boolean, boolean, boolean, boolean]): number =>
-        Math.min(...ext.map((e, i) => (want[i] ? e : 1 - e)));
-      if (up.every(Boolean)) {
-        label = 'OPEN_PALM';
-        conf = margin([true, true, true, true]);
-      } else if (up.every((u) => !u)) {
-        label = 'FIST';
-        conf = margin([false, false, false, false]);
-      } else if (up[0] && !up[1] && !up[2] && !up[3]) {
-        label = 'POINTING';
-        conf = margin([true, false, false, false]);
-      } else if (up[0] && up[1] && !up[2] && !up[3]) {
-        label = 'TWO_FINGERS';
-        conf = margin([true, true, false, false]);
-      } else if (thumbExt > 0.5 && !up[0] && !up[1] && !up[2] && up[3]) {
-        // Phase 11 — Shaka: chỉ ngón cái + ngón út duỗi, 3 ngón giữa gập.
-        // Đặt sau các mẫu 4 ngón (không trùng mẫu nào) và sau kiểm tra chụm.
-        label = 'SHAKA';
-        conf = Math.min(margin([false, false, false, true]), thumbExt);
-      }
-    }
-
+    const pose = classifyHandPose(flat, aspect, this.current === 'PINCH');
+    let label = pose.label;
+    const conf = pose.conf;
     if (this.state === 'NO_HAND') this.state = this.active ? 'ACTIVE' : 'IDLE';
     this.lost = 0;
     if (conf < this.config.confidenceThreshold) label = 'UNKNOWN';
@@ -760,6 +818,8 @@ interface WasmCoreModule {
   WasmHandPipeline: new () => WasmHandPipeline;
 }
 
+/** Bật lại khi Rust WASM được build lại với cách đọc ngón/chụm như `classifyHandPose`. */
+export const USE_RUST_WASM_CLASSIFIER = false;
 const DETECT_INTERVAL_MS = 16; // Phase 16: ~60 FPS tối đa (detectForVideo đồng bộ nên rAF tự giới hạn theo tốc độ thật của máy; máy yếu vẫn chạy mức nó chịu được, không dồn frame). Trước đây 33 ms (~30 FPS) làm con trỏ/kéo linh kiện giật theo nhịp detect.
 const CAMERA_TIMEOUT_MS = 15000;
 
@@ -1066,8 +1126,13 @@ export class GestureRecognition {
         this.delegate = 'CPU';
       }
 
-      // Thử nạp Rust WASM (tăng tốc phân loại 1 tay); lỗi → dùng bộ phân loại TS.
-      try {
+      // Rust WASM là bản biên dịch sẵn, không có mã nguồn trong repo nên không thêm được cách
+      // đọc ngón/chụm mới vào đó. Mặc định dùng bộ phân loại TS (cùng hợp đồng, đã cải tiến);
+      // phân loại 21 điểm chỉ tốn vài micro giây nên không mất tốc độ đáng kể.
+      if (!USE_RUST_WASM_CLASSIFIER) {
+        this.wasmPipeline = null;
+        this.backend = 'ts-classifier';
+      } else try {
         const coreUrl = this.vendorUrl('vendor/kineverse-core/kineverse_core.js');
         const mod = (await import(/* @vite-ignore */ coreUrl)) as unknown as WasmCoreModule;
         await mod.default();
