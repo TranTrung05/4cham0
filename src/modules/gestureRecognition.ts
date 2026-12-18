@@ -56,6 +56,7 @@ export type GestureName =
   | 'fist'
   | 'two-fingers'
   | 'shaka'
+  | 'cupped'
   | 'none';
 
 /** Nhãn nội bộ của bộ phân loại (khớp tên trong gesture-core.js gốc). */
@@ -66,6 +67,7 @@ export type InternalLabel =
   | 'POINTING'
   | 'TWO_FINGERS'
   | 'SHAKA'
+  | 'CUPPED'
   | 'UNKNOWN'
   | 'NO_HAND';
 
@@ -192,6 +194,8 @@ export function toGestureName(label: string): GestureName {
       return 'two-fingers';
     case 'SHAKA':
       return 'shaka';
+    case 'CUPPED':
+      return 'cupped';
     default:
       return 'none';
   }
@@ -343,11 +347,44 @@ export function fingerStraightness(p: ReadonlyArray<readonly [number, number, nu
   );
 }
 
+/**
+ * Phase 24 — ngưỡng tách tay khum khỏi tay mở (độ, xem `palmBend`). Đo trên ảnh tay thật:
+ * tay mở thả lỏng gập tới 28°, tay khum rõ từ 36° trở lên.
+ */
+export const CUPPED_BEND_DEG = 35;
+/** Đang mở thì phải khum thêm chừng này mới đổi, để không nhấp nháy khi đang xoay mô hình. */
+export const CUPPED_HYSTERESIS_DEG = 10;
+
+/**
+ * Độ gập chung của bốn ngón (độ): góc giữa hướng đốt gốc (MCP→PIP) và hướng phần còn lại
+ * (PIP→đầu ngón). Cộng vectơ của cả bốn ngón rồi mới đo góc, nên rung của từng khớp tự triệt
+ * bớt. `dims` = 2 đo trên mặt ảnh, 3 tính cả trục sâu.
+ */
+export function palmBend(p: ReadonlyArray<readonly [number, number, number]>, dims: 2 | 3): number {
+  let dot = 0;
+  let baseSq = 0;
+  let restSq = 0;
+  for (let k = 0; k < dims; k++) {
+    let base = 0;
+    let rest = 0;
+    for (const mcp of [5, 9, 13, 17]) {
+      base += p[mcp + 1][k] - p[mcp][k];
+      rest += p[mcp + 3][k] - p[mcp + 1][k];
+    }
+    dot += base * rest;
+    baseSq += base * base;
+    restSq += rest * rest;
+  }
+  const len = Math.sqrt(baseSq * restSq);
+  return len < 1e-9 ? 0 : (Math.acos(Math.max(-1, Math.min(1, dot / len))) * 180) / Math.PI;
+}
+
 /** Nhãn cử chỉ tĩnh của một tay trong một frame (chưa qua chốt ổn định). Logic thuần. */
 export function classifyHandPose(
   landmarks: readonly HandLandmark[],
   aspect: number,
   holdingPinch: boolean,
+  holdingOpen = false,
 ): { label: InternalLabel; conf: number } {
   // p: tọa độ đã hiệu chỉnh tỉ lệ khung hình (x, z nhân aspect) — chỉ dùng cho
   // tính đặc trưng; con trỏ trả về vẫn dùng tọa độ thô 0..1.
@@ -419,6 +456,14 @@ export function classifyHandPose(
     if (up.every(Boolean)) {
       label = 'OPEN_PALM';
       conf = margin([true, true, true, true]);
+      // Phase 24 — tay khum: cả bốn ngón còn vươn ra nhưng cùng cong lại. Nhìn nghiêng thì độ
+      // cong thấy được ngay trên mặt ảnh; nhìn thẳng thì chỉ thấy ở trục sâu (vốn rung mạnh),
+      // nên chỉ tin trục sâu khi các ngón cũng trông ngắn lại.
+      const bendLimit = CUPPED_BEND_DEG + (holdingOpen ? CUPPED_HYSTERESIS_DEG : 0);
+      if (palmBend(p, 3) > bendLimit && (palmBend(p, 2) > bendLimit || conf < 0.9)) {
+        label = 'CUPPED';
+        conf = 1;
+      }
     } else if (up.every((u) => !u)) {
       label = 'FIST';
       conf = margin([false, false, false, false]);
@@ -493,7 +538,7 @@ export class GestureClassifier {
     }
     const hand = hands[0];
     const flat = hand.landmarks;
-    const pose = classifyHandPose(flat, aspect, this.current === 'PINCH');
+    const pose = classifyHandPose(flat, aspect, this.current === 'PINCH', this.current === 'OPEN_PALM');
     let label = pose.label;
     const conf = pose.conf;
     if (this.state === 'NO_HAND') this.state = this.active ? 'ACTIVE' : 'IDLE';
@@ -688,7 +733,7 @@ export class TwoHandWristTracker {
 
   /**
    * @param hands tay đã lật gương (tọa độ thô 0..1); aspect = rộng/cao khung hình.
-   * @param gesture cử chỉ 1 tay ổn định hiện tại (chỉ xoay cổ tay khi 'open-palm').
+   * @param gesture cử chỉ ổn định của tay chính (zoom và xoay cổ tay đều cần 'open-palm').
    */
   update(
     hands: readonly HandInput[],
@@ -708,8 +753,15 @@ export class TwoHandWristTracker {
       return { x: x / 5, y: y / 5 };
     };
 
-    // Hai tay: khoảng cách 2 tâm tay đổi đủ lớn → sự kiện zoom (tỉ lệ mới/cũ).
-    if (hands.length >= 2 && hands[0].landmarks.length >= 21 && hands[1].landmarks.length >= 21) {
+    // Hai tay: khoảng cách 2 tâm tay đổi đủ lớn → sự kiện zoom (tỉ lệ mới/cũ). Phase 24 — chỉ
+    // khi CẢ HAI tay cùng mở: đang chụm kéo linh kiện mà tay kia lọt vào khung thì không zoom.
+    const bothOpen =
+      gesture === 'open-palm' &&
+      hands.length >= 2 &&
+      hands[0].landmarks.length >= 21 &&
+      hands[1].landmarks.length >= 21 &&
+      classifyHandPose(hands[1].landmarks, aspect, false, this.lastDistance !== null).label === 'OPEN_PALM';
+    if (bothOpen) {
       const c0 = centerOf(hands[0]);
       const c1 = centerOf(hands[1]);
       const d = Math.hypot(c1.x - c0.x, c1.y - c0.y);

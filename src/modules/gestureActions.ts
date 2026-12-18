@@ -61,6 +61,7 @@ export const GESTURE_LABELS_VI: Record<string, string> = {
   fist: 'Nắm tay',
   'two-fingers': 'Hai ngón tay',
   shaka: 'Shaka (cái + út)',
+  cupped: 'Tay khum',
   none: '—',
 };
 
@@ -140,6 +141,8 @@ export interface SwipeHint {
   speed: number;
 }
 
+/** Phase 24 — nắm tay rồi xòe trong khoảng này vẫn tính là “nắm → xòe”, dù ở giữa có lúc không rõ dáng tay. */
+export const FIST_MEMORY_MS = 1000;
 const ORBIT_DEADZONE = 0.002; // Phase 16: hạ từ 0,004 — detect ~60 fps thì dịch tay mỗi frame nhỏ đi một nửa; giữ 0,004 sẽ nuốt mất chuyển động xoay chậm. Dịch nhỏ hơn ngưỡng được cộng dồn (mốc giữ nguyên) chứ không bỏ. Rung đã do One-Euro ở engine nén.
 const TURN_MAX_PER_FRAME = 0.4; // chỉ chặn nhảy điểm khi nhận nhầm tay; thấp hơn thì tay đưa nhanh mô hình theo không kịp.
 const WRIST_IDLE_MS = 300; // tay vừa đi chuyển thì cổ tay nghiêng theo tự nhiên, không phải lệnh xoay.
@@ -164,6 +167,8 @@ export class GestureActionController {
   private lastActionLabel = '—';
   /** Cử chỉ ổn định của frame trước — dùng phát hiện chuyển đổi nắm tay → xòe tay. */
   private lastStableGesture: string = 'none';
+  /** Lần cuối thấy nắm tay (không cầm linh kiện); -Infinity là không có. */
+  private lastFistMs = -Infinity;
   /** Phase 14 — cổng giữ-tay-2-giây + vuốt xoay mô hình (trớn sau khi vuốt kết thúc). */
   private readonly dwellEnabled: boolean;
   private dwell = new GestureDwellTracker();
@@ -192,6 +197,7 @@ export class GestureActionController {
     this.zoomRatio = 1;
     this.lastActionLabel = '—';
     this.lastStableGesture = 'none';
+    this.lastFistMs = -Infinity;
     this.dwell.reset();
     this.swipe.reset();
     this.swipeHint = null;
@@ -269,6 +275,13 @@ export class GestureActionController {
     // cập nhật ngay để frame sau so đúng, kể cả khi frame này về sớm.
     const prevGesture = this.lastStableGesture;
     this.lastStableGesture = result.gesture;
+    // Phase 24 — xòe chậm thì giữa nắm và xòe có vài frame khum/không rõ: vẫn nhớ lần nắm.
+    // Cử chỉ khác chen vào, mất tay hẳn, hoặc nắm để cầm linh kiện thì không tính.
+    const fistRecently = now - this.lastFistMs <= FIST_MEMORY_MS;
+    if (result.gesture === 'fist') this.lastFistMs = this.dragging ? -Infinity : now;
+    else if ((result.gesture !== 'none' && result.gesture !== 'cupped') || result.state === 'NO_HAND') {
+      this.lastFistMs = -Infinity;
+    }
 
     // ---------- Phase 14 (Item 2) — cổng giữ-tay 2 giây (chỉ khi AppShell bật).
     // Tay giả lập (demo) cũng phải qua cổng này như tay thật — tay tổng hợp
@@ -368,7 +381,7 @@ export class GestureActionController {
           // Phase 11 — nắm tay rồi xòe 5 ngón (FIST → OPEN_PALM): tách toàn bộ
           // linh kiện ra, đúng một lần mỗi lần chuyển đổi, chỉ khi chưa tách lớp.
           // ACTIVATE chỉ phát một lần mỗi lần đổi cử chỉ nên không lặp khi giữ tay mở.
-          if (prevGesture === 'fist' && this.callbacks.isExploded?.() === false) {
+          if ((prevGesture === 'fist' || fistRecently) && this.callbacks.isExploded?.() === false) {
             this.callbacks.onDetachAll?.();
             actionLabel = 'Nắm tay rồi xòe 5 ngón — đã tách toàn bộ linh kiện ra';
             this.callbacks.onRecordAction?.('Tách toàn bộ linh kiện bằng cử chỉ nắm tay → xòe 5 ngón');
